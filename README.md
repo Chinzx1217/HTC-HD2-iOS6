@@ -39,9 +39,13 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 | Volume-down toggles logo / verbose at boot | Emulator |
 | Faster boot | Phone: noticeably faster, not measured yet |
 | Bluetooth services stay running | Emulator; pairing not tested |
-| Sound | In progress: the speaker route activates, but boot then stops at the logo |
-| Wired headphones | Driver written, not tested |
+| Sound: speaker, wired headphones, system sounds, MP3 playback | Phone, next release |
+| Volume keys, mute key, back key | Phone, next release |
+| Vibration, charging light | Phone, next release |
+| Notification light, flashlight | In progress |
 | Microphone, camera, faster graphics | Not working yet |
+
+"Next release" means that it runs on our phone, but is not in the download or in this source yet.
 
 Apart from Wi-Fi, settings are not kept after a restart.
 
@@ -84,7 +88,9 @@ The installer gives every phone its own random MAC address.
 | When | Button | What it does |
 |---|---|---|
 | During boot | Volume down | Switches between the Apple logo and the verbose log |
-| After boot | Volume up / down | Normal volume keys again. Sound is not finished, so they have no effect yet |
+| After boot | Volume up / down | Volume, with the iOS volume display (next release) |
+| After boot | Green call key | Mute; press again to turn the ringer back on (next release). As on an iPhone, music keeps playing |
+| After boot | Back key | Goes back one page inside an app, for example in Settings. Does nothing if there is no previous page, and does not work in Photos (next release) |
 | After boot | Hold power | Shows the power-off slider |
 
 ## Source layout
