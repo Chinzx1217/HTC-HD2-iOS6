@@ -2,45 +2,92 @@
 
 <h1 align="center">iOS 6 on the HTC HD2</h1>
 
+<p align="center">
+<a href="README.md"><img src="https://img.shields.io/badge/English-0A84FF?style=for-the-badge" alt="English"></a>
+<a href="README.zh-CN.md"><img src="https://img.shields.io/badge/%E4%B8%AD%E6%96%87-555555?style=for-the-badge" alt="中文"></a>
+<a href="https://www.youtube.com/@xiaohei1217"><img src="https://img.shields.io/badge/YouTube-%E5%B0%8F%E9%BB%91-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube: 小黑"></a>
+</p>
+
 <p align="center">Drivers, boot and Wi-Fi work for the iOS 6.1.6 port to the HTC HD2 (Leo, Qualcomm QSD8250)<br>
-让 2009 年的 HTC HD2 跑 iOS 6.1.6：驱动、开机、Wi-Fi 的修复与优化</p>
+Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Garysss123</a></p>
 
-<p align="center"><a href="https://www.youtube.com/@xiaohei1217"><img src="https://img.shields.io/badge/YouTube-%E5%B0%8F%E9%BB%91-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube: 小黑"></a></p>
-
-> **Work in progress · 开发中**
+> **Work in progress**
 > The screenshots come from the emulator. "Emulator" in the table means not confirmed on a real phone.
-> 截图来自模拟器。表中写“模拟器”的项目，还没有在真机上确认。
 
-## Screenshots · 截图
+## Screenshots
 
-| Boot · 开机 | Verbose · 详细日志 | Lock screen · 锁屏 |
+| Boot | Verbose | Lock screen |
 |:---:|:---:|:---:|
 | <img src="images/boot-logo.png" width="240"> | <img src="images/boot-verbose.png" width="240"> | <img src="images/lock-screen.png" width="240"> |
-| **Home · 主屏幕** | **Settings · 设置** | **Wi-Fi · 无线网络** |
+| **Home** | **Settings** | **Wi-Fi** |
 | <img src="images/home-folder.png" width="240"> | <img src="images/settings.png" width="240"> | <img src="images/wifi.png" width="240"> |
-| **Safari: Google over HTTPS · 用 HTTPS 打开 Google** | **Wi-Fi icon, clock set from the network · Wi-Fi 图标，联网自动对时** | **Power off · 关机** |
+| **Safari: Google over HTTPS** | **Wi-Fi icon, clock set from the network** | **Power off** |
 | <img src="images/safari-google.png" width="240"> | <img src="images/wifi-icon-clock.png" width="240"> | <img src="images/power-off.png" width="240"> |
 
-## Status · 进度
+## Status
 
-| Feature | 功能 | State · 状态 |
+| Feature | State |
+|---|---|
+| USB serial monitor | Phone |
+| Wi-Fi: scan, password, join | Phone |
+| Internet in Safari, HTTPS (Google) | Emulator |
+| Clock set over Wi-Fi, newer root certificates | Emulator |
+| Wi-Fi icon in the status bar | Emulator |
+| Network remembered after a restart | Emulator, open network only |
+| Power off | Emulator |
+| apple.com | Connects, but the page stays almost blank in the iOS 6 Safari |
+| Volume-down toggles logo / verbose at boot | Emulator |
+| Faster boot | Phone: noticeably faster, not measured yet |
+| Bluetooth services stay running | Emulator; pairing not tested |
+| Sound | In progress: the speaker route activates, but boot then stops at the logo |
+| Wired headphones | Driver written, not tested |
+| Microphone, camera, faster graphics | Not working yet |
+
+Apart from Wi-Fi, settings are not kept after a restart.
+
+## Install
+
+You need:
+
+- an HTC HD2 with MAGLDR
+- an SD card that already holds **RUN55**, with the folders `ios6`, `IOS7` and `XNU6P`. RUN55 is the complete build of this port. It contains Apple files, so it is not provided here.
+- a computer with [Python 3.8](https://www.python.org/downloads/) or newer
+
+Steps:
+
+1. Download the zip from [Releases](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases) and unpack it.
+2. Connect the SD card to the computer, or use USB Mass Storage in MAGLDR. Note the drive, for example `G:`.
+3. Open a command line in the unpacked folder and check first. This writes nothing:
+   ```
+   python install.py G: --check
+   ```
+4. If there is no error, install with your own time zone:
+   ```
+   python install.py G: --timezone Europe/London
+   ```
+5. When it says `DONE`, eject the card safely.
+6. Start the phone into MAGLDR and choose `XNUNEW` under AD SD.
+7. Open Settings > Wi-Fi, choose your network and enter its password.
+
+The old version `XNU6P` stays on the card and can still be started. The installer saves the data it replaces as `undo-….json`. To restore the system image:
+
+```
+python install.py G: --undo undo-….json
+```
+
+The installer gives every phone its own random MAC address.
+
+> The phone saves the network it joins in `HD2WIFI.CFG` in the root of the SD card. That file is as good as your Wi-Fi password: do not share it.
+
+## Buttons
+
+| When | Button | What it does |
 |---|---|---|
-| USB serial monitor | USB 串口调试 | Phone · 真机可用 |
-| Wi-Fi: scan, password, join | Wi-Fi：扫描、密码、连接 | Phone · 真机可用 |
-| Internet in Safari, HTTPS (Google) | Safari 上网，HTTPS（Google） | Emulator · 模拟器 |
-| Clock set over Wi-Fi, newer root certificates | 联网自动对时，新的根证书 | Emulator · 模拟器 |
-| Wi-Fi icon in the status bar | 状态栏 Wi-Fi 图标 | Emulator · 模拟器 |
-| Network remembered after a restart | 重启后记住 Wi-Fi | Emulator, open network only · 模拟器，只测过无密码网络 |
-| Power off | 关机 | Emulator · 模拟器 |
-| apple.com | 打开 apple.com | Connects, but the page stays almost blank in the iOS 6 Safari · 能连接，但在 iOS 6 的 Safari 里几乎空白 |
-| Volume-down toggles logo / verbose at boot | 开机时音量下键切换苹果标志与日志 | Emulator · 模拟器 |
-| Faster boot | 加快开机 | Phone: noticeably faster, not measured yet · 真机明显变快，还没测数字 |
-| Bluetooth services stay running | 蓝牙服务持续运行 | Emulator; pairing not tested · 模拟器，配对未测 |
-| Sound | 声音 | In progress: the speaker route activates, but boot then stops at the logo · 开发中：扬声器线路已接通，但开机会停在标志 |
-| Wired headphones | 有线耳机 | Driver written, not tested · 驱动已写，未测试 |
-| Microphone, camera, faster graphics | 麦克风、相机、图形加速 | Not working yet · 尚未完成 |
+| During boot | Volume down | Switches between the Apple logo and the verbose log |
+| After boot | Volume up / down | Normal volume keys again. Sound is not finished, so they have no effect yet |
+| After boot | Hold power | Shows the power-off slider |
 
-## Source layout · 源码目录
+## Source layout
 
 | Folder | Contents |
 |---|---|
@@ -51,22 +98,19 @@
 | `usb-serial/` | USB serial monitor |
 | `tools/` | Build, emulator and SD card tools (Python, PowerShell) |
 
-You need your own iOS 6.1.6 files, SDK and Wi-Fi firmware to build and run it. 编译和运行需要自备 iOS 6.1.6 文件、SDK 和 Wi-Fi 固件。
+To build it yourself you need your own iOS 6.1.6 files, SDK and Wi-Fi firmware.
 
-## Licenses · 授权
+## Licenses
 
 Every file keeps its own license notice. The XNU tree is under the Apple Public Source License 2.0; see [LICENSE-NOTICE.md](kernel/LICENSE-NOTICE.md).
 
-## Support · 支持
+## Support
 
 If you like this project, please subscribe to my YouTube channel **小黑**: [youtube.com/@xiaohei1217](https://www.youtube.com/@xiaohei1217) ❤
 
-喜欢这个项目的话，欢迎订阅我的 YouTube 频道 **小黑**：[youtube.com/@xiaohei1217](https://www.youtube.com/@xiaohei1217) ❤
+## Credits
 
-## Credits · 致谢
-
-- [Garysss123/xnu-hd2](https://github.com/Garysss123/xnu-hd2): the original iOS port for the HD2 · 原始移植
+- [Garysss123/xnu-hd2](https://github.com/Garysss123/xnu-hd2): the original iOS port for the HD2
 - [HTC-Leo-Revival-Project](https://github.com/HTC-Leo-Revival-Project): HtcLeoPkg and qemu-hd2
 
 No Apple firmware or root file system is included. This project is not affiliated with Apple or HTC.
-本项目不包含苹果固件或系统文件，与 Apple、HTC 无关。
