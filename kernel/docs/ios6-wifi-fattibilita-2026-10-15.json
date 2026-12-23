@@ -1,0 +1,81 @@
+{
+  "baseline_commit": "aa5583a",
+  "study_only": true,
+  "runtime_changes": false,
+  "linux_reference_commit": "52a4109e13f877d4bf97cbf03d3b640fa9cd98ce",
+  "qemu_reference_commit": "df5eb219e6b57c1f21abd65268085ac6a0387180",
+  "rootfs_inventory_catalog_records": 48882,
+  "rootfs_firmware_inventory": [
+    {
+      "path": "/usr/share/firmware/wifi",
+      "kind": "directory",
+      "data_fork_bytes": null
+    },
+    {
+      "path": "/usr/share/firmware/wifi/4325b0",
+      "kind": "directory",
+      "data_fork_bytes": null
+    },
+    {
+      "path": "/usr/share/firmware/wifi/4325b0/bcm94325sdgmdl3.txt",
+      "kind": "file",
+      "data_fork_bytes": 509
+    },
+    {
+      "path": "/usr/share/firmware/wifi/4325b0/default.bin",
+      "kind": "file",
+      "data_fork_bytes": 282455
+    }
+  ],
+  "rootfs_daemon_inventory": [
+    {
+      "path": "/System/Library/LaunchDaemons/com.apple.configd.plist",
+      "kind": "file",
+      "data_fork_bytes": 461
+    },
+    {
+      "path": "/System/Library/LaunchDaemons.disabled/com.apple.wifi.wapic.plist",
+      "kind": "file",
+      "data_fork_bytes": 253
+    },
+    {
+      "path": "/System/Library/LaunchDaemons.disabled/com.apple.wifiFirmwareLoader.plist",
+      "kind": "file",
+      "data_fork_bytes": 236
+    },
+    {
+      "path": "/System/Library/LaunchDaemons.disabled/com.apple.wifid.plist",
+      "kind": "file",
+      "data_fork_bytes": 254
+    }
+  ],
+  "linked_kernel_symbol_search": {
+    "_ifnet_allocate": [
+      "8015ff28 T _ifnet_allocate",
+      "8015ffc8 T _ifnet_allocate_extended"
+    ],
+    "_ip_input": [
+      "801ce814 t _ip_input"
+    ],
+    "_tcp_input": [
+      "801d6eb4 t _tcp_input"
+    ],
+    "IONetworkStack": [],
+    "IOEthernetController": [],
+    "IO80211": []
+  },
+  "interpretation": "BSD IP/ifnet present; old IONetworking sources present but searched driver classes not linked; IO80211 bridge and native ABI not established",
+  "not_tested": [
+    "real Wi-Fi power/SDIO response",
+    "firmware4329 identity and compatibility",
+    "scan/association/data on iOS6",
+    "WPA2 and native wifid API"
+  ],
+  "references": {
+    "qemu": "https://github.com/HTC-Leo-Revival-Project/qemu-hd2#what-works",
+    "linux": "https://github.com/tytung/android_kernel_htcleo-2.6.32",
+    "dhd_sdio": "https://android.googlesource.com/platform/hardware/broadcom/wlan/+/72b2ea1a8fc51ee61e49d2c889f23a8243d953e0/bcm4329/src/dhd/sys/dhd_sdio.c"
+  },
+  "independent_review": "No important gap for first diagnostic milestone; future firmware/native ABI work remains explicit",
+  "run22_rootfs_zimage_archive_hashes_unchanged": true
+}

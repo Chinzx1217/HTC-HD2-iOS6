@@ -1,0 +1,5 @@
+.build/
+test_native_bsd
+archive-iokit/test_native_network
+*.dSYM/
+__pycache__/

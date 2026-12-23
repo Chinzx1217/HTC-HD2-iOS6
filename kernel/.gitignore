@@ -1,0 +1,10 @@
+build-logs/
+artifacts/boot.img
+tester-package/
+artifacts/touchdiag.img
+
+# Private generated original-module payload; not source or redistribution.
+/xnu/security/leo_photos_sandbox_payload.inc
+
+# Private pinned BCM firmware/NVRAM generated locally, never source redistribution.
+/xnu/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoWiFiPayload.inc

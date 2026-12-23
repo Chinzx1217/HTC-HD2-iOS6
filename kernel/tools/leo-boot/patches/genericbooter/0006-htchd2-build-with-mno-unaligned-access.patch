@@ -1,0 +1,38 @@
+From f9e14be865241f8f6b85f16274f890e8e592d4b8 Mon Sep 17 00:00:00 2001
+From: "xnu-hd2 bring-up (Claude)" <noreply@anthropic.com>
+Date: Tue, 6 Oct 2026 23:57:15 +0200
+Subject: [PATCH 6/7] htchd2: build with -mno-unaligned-access
+
+cLK enters with the MMU off, so all data accesses are Strongly-ordered and
+unaligned word accesses fault regardless of SCTLR.A. GCC armv7-a defaults
+to -munaligned-access and compiles packed-struct field reads (Mach-O load
+commands, Img3 headers) to single unaligned LDRs, e.g.
+  ldr r0, [r0, #1]
+Force byte accesses on HD2.
+---
+ arch/arm/Makefile | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/arch/arm/Makefile b/arch/arm/Makefile
+index f2663c2..ce26a67 100644
+--- a/arch/arm/Makefile
++++ b/arch/arm/Makefile
+@@ -65,6 +65,15 @@ KBUILD_CFLAGS	+=$(arch-y) -msoft-float -Uarm
+ # into calloc() (core/device_tree.c), which does not exist here, and rewrites
+ # printf("...\n") into puts().
+ KBUILD_CFLAGS	+=-ffreestanding
++
++# HD2: cLK enters with the MMU off (cLK target/htcleo/htcleo_boot_s.S), so
++# every data access is Strongly-ordered and an unaligned word access faults
++# whatever SCTLR.A says. GCC's armv7-a default (-munaligned-access) turns
++# packed-struct fields (Mach-O load commands, Img3 headers) into plain
++# unaligned LDR/STR; force byte accesses for those instead.
++ifeq ($(CONFIG_BOARD_HTC_HD2),y)
++KBUILD_CFLAGS	+=-mno-unaligned-access
++endif
+ KBUILD_AFLAGS	+=$(arch-y) -msoft-float
+ 
+ all: uImage
+-- 
+2.43.0
+

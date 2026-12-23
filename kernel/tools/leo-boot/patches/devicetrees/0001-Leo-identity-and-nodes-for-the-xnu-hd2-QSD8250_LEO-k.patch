@@ -1,0 +1,123 @@
+From cf3aa0641d239c830cb58072e237fb3a9f9e35eb Mon Sep 17 00:00:00 2001
+From: "xnu-hd2 bring-up (Claude)" <noreply@anthropic.com>
+Date: Tue, 6 Oct 2026 23:48:49 +0200
+Subject: [PATCH] Leo: identity and nodes for the xnu-hd2 QSD8250_LEO kernel
+
+- Root compatible "qsd8250,htcleo": the only AppleARMPE personality in a
+  QSD8250_LEO kernel matches IONameMatch qsd8250,htcleo
+  (xnu-hd2 iokit/KernelConfigTables.cpp:45-49). The RealView identity
+  ("arm,realview-pb-a8", "AppleARM") did not describe this board.
+- cpu0: compatible "qcom,scorpion" (mainline qcom-qsd8250.dtsi), not
+  Cortex-A8; AppleARMCPU matches device_type cpu.
+- memory: <0x20000000 0x0e700000>, the RAM GenericBooter hands to XNU
+  (was 512 MB at 0x11800000; EBI1 is ~488 MB and the kernel uses boot_args).
+- arm-io: drop the RealView "arm-io,arm-pba8" compatible; AppleARMIO
+  matches device_type arm-io.
+---
+ ARM/QSD8250-HTC-LEO/devicetree.dtsi | 65 +++++++++++------------------
+ 1 file changed, 24 insertions(+), 41 deletions(-)
+
+diff --git a/ARM/QSD8250-HTC-LEO/devicetree.dtsi b/ARM/QSD8250-HTC-LEO/devicetree.dtsi
+index 4394eda..4a9ffcf 100644
+--- a/ARM/QSD8250-HTC-LEO/devicetree.dtsi
++++ b/ARM/QSD8250-HTC-LEO/devicetree.dtsi
+@@ -1,72 +1,55 @@
+ /*
+- * ARM HTC HD2 DeviceTree.
++ * HTC HD2 (HTC Leo, Qualcomm QSD8250) device tree for the xnu-hd2
++ * QSD8250_LEO kernel, booted by GenericBooter from cLK.
++ *
++ * Evidence for every change from the initial Leo DT (ad97155) is in
++ * xnu-hd2 docs/leo-bootloader-plan.md, section 8.1. The runtime handoff record
++ * (/chosen/ios7lab-leo-handoff) is inserted by GenericBooter, not here.
+  */
+ 
+ #include "Skeleton.dtsi"
+ 
+ / {
+-    compatible = "arm,realview-pb-a8", "AppleARM";
++    /*
++     * The only AppleARMPE personality in a QSD8250_LEO kernel is
++     * IONameMatch 'qsd8250,htcleo' (xnu iokit/KernelConfigTables.cpp:45-49),
++     * compared with the root name/compatible/device_type/model
++     * (IODeviceTreeSupport.cpp IODTCompareNubName). The RealView identity
++     * ("arm,realview-pb-a8", "AppleARM") does not match this board.
++     */
++    compatible = "qsd8250,htcleo";
+     model = "HTC Leo";
+     #address-cells = <1>;
+     #size-cells = <1>;
+-    //interrupt-parent = <&intc>;
+ 
+-    /*
+-     * CPU nodes. (Cortex-A8)
+-     */
+     cpus {
+         #address-cells = <1>;
+         #size-cells = <0>;
++        /* AppleARMCPU matches IONameMatch cpu (KernelConfigTables.cpp:61-63)
++         * via device_type. Scorpion, not Cortex-A8: mainline Linux
++         * qcom-qsd8250.dtsi cpu@0 compatible = "qcom,scorpion". */
+         cpu0 {
+             device_type = "cpu";
+-            compatible = "ARM,v7", "ARM,cortex-a8";
++            compatible = "qcom,scorpion";
+             reg = <0>;
+         };
+     };
+ 
++    /* XNU RAM handed over in boot_args (the kernel uses boot_args, not this
++     * node): GenericBooter leo_platform.h LEO_XNU_PHYS_BASE/MEM_SIZE. */
+     memory {
+         device_type = "memory";
+-        reg = <0x11800000 0x20000000>; /* 512 MB for now*/
++        reg = <0x20000000 0x0e700000>;
+     };
+ 
+     /*
+-     * ARM IO bus.
++     * ARM IO bus: AppleARMIO matches IONameMatch arm-io
++     * (KernelConfigTables.cpp:55-57). The Leo drivers attach to the platform
++     * expert directly (AppleARMPE::start), so the bus has no children yet.
+      */
+     arm-io {
+         device_type = "arm-io";
+-        compatible = "arm-io,arm-pba8";
+         #address-cells = <1>;
+         #size-cells = <1>;
+-        
+-        /*intc: interrupt-controller {
+-            compatible = "arm,realview-gic", "arm,primecell";
+-            device_type = "interrupt-controller";
+-            interrupt-controller;
+-            reg = <0x1e000000 0x1000>;
+-            #interrupt-cells = <1>;
+-        };*/
+-
+-        /*
+-         * System UARTs
+-         */
+-
+-        /*
+-         * System timers.
+-         *
+-        timer0 {
+-            compatible = "arm,sp804", "arm,primecell";
+-            device_type = "timer";
+-            reg = <0x10011000 0x1000>;
+-            clock-frequency = <32768>;
+-            AAPL,interrupts = <36>;
+-        };*/
+-
+-        /*
+-         * Display controller.
+-         */
+-
+-        /*
+-         * Misc devices.
+-         */
+     };
+ };
+-- 
+2.43.0
+

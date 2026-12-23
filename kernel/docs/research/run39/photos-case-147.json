@@ -1,0 +1,31 @@
+{
+  "probe": 147,
+  "cache_slide": "0x949000",
+  "virtual_breakpoint": "0x396cf960",
+  "method": "original objc_exception_throw, no instruction patch",
+  "stop": "T05thread:01;",
+  "registers": [
+    "0x1cdb6440",
+    "0x6",
+    "0x1d3f5288",
+    "0x3aeeebc8",
+    "0xffffffff",
+    "0x1cdb6440",
+    "0x0",
+    "0x2fd987e8",
+    "0x3aeecd64",
+    "0x185901",
+    "0x1cdad2f0",
+    "0x0",
+    "0x3aed2c58",
+    "0x2fd98710",
+    "0x36c5665d",
+    "0x396cf960",
+    "0x30"
+  ],
+  "exception_object": "0x1cdb6440",
+  "object_hex": "ccbed239f8e2e239c8ebee3a0000000000000000000000000000000000000000",
+  "name": "NSObjectInaccessibleException",
+  "reason": "This application is not allowed to access Photo data.",
+  "caller_canonical": "0x3630d65c"
+}

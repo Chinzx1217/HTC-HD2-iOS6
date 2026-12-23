@@ -1,0 +1,95 @@
+{
+  "rootfs_sha256": "d88e1333b85a23e173476f27bbfe4cc545d3f9f61a86dd111646e94afa61c921",
+  "dependencies": [
+    {
+      "path": "/System/Library/AccessibilityBundles/SBAXServer.bundle/SBAXServer",
+      "image_sha256": "309818f4a48886c5a9b3570807c3be12daee0f97ca653ad38ebcddb034e74914",
+      "cdhash": "6786beb74badd6bc3e6c993c21f1c9678ea7f025",
+      "bytes": 226192
+    },
+    {
+      "path": "/System/Library/SpringBoardPlugins/ChatKit.servicebundle/ChatKit",
+      "image_sha256": "86962e7a13480b5652c702799869dba09c29110e6ba9dbbd9a3aea9edb71e1f0",
+      "cdhash": "5450c740d3e8debf8210f0a0d2a37517f92e2c20",
+      "bytes": 62080
+    },
+    {
+      "path": "/System/Library/SpringBoardPlugins/EKCalendar.servicebundle/EKCalendar",
+      "image_sha256": "a7c0747081bb6d26c84efe0cc05287a6f29c786198130c59a098ed248dd04966",
+      "cdhash": "7d4188a5fe56f21f4940a6cb6e538bf8f4be32a9",
+      "bytes": 19600
+    },
+    {
+      "path": "/System/Library/SpringBoardPlugins/IncomingCall.servicebundle/IncomingCall",
+      "image_sha256": "8ae54d2234bea2290f3cd2912e3ed6968911eaec813e219799aab370ac6a5703",
+      "cdhash": "3515936b092d7ec380d8c94e0226f8be909b1882",
+      "bytes": 170048
+    },
+    {
+      "path": "/System/Library/SpringBoardPlugins/WiFiPicker.servicebundle/WiFiPicker",
+      "image_sha256": "261cbdee5039a9cdeef33b04fce002d51812f600aba752ec5c8987c1f66000a8",
+      "cdhash": "4cb8f68ce9647ef056e38293d77cfbdd06fc83b7",
+      "bytes": 86208
+    },
+    {
+      "path": "/System/Library/BulletinBoardPlugins/CalendarProvider.bundle/CalendarProvider",
+      "image_sha256": "afcee1683fb457ff558d7f7aca47fb1172ef538e8a11034e5bedb3d21f69e60d",
+      "cdhash": "a81c90cb613f2176bf9589289c0193d4faa44746",
+      "bytes": 109408
+    },
+    {
+      "path": "/System/Library/BulletinBoardPlugins/GameKitDataProvider.bundle/GameKitDataProvider",
+      "image_sha256": "02c17676b807bbc411d8ee34828d0497c44cc5aad9f27c1767f3b9002b0c85a8",
+      "cdhash": "d0d4214b368a41da62c8154af21f3f8c18275f2c",
+      "bytes": 25824
+    },
+    {
+      "path": "/System/Library/BulletinBoardPlugins/MPDataProvider.bundle/MPDataProvider",
+      "image_sha256": "9813dfe0637a8c2f5ea8e18f832743ebddf3f2a8cc46affebf7034fbd64b790f",
+      "cdhash": "c01b272365c87e0779a3c6f1fbd546f027d59ca1",
+      "bytes": 54560
+    },
+    {
+      "path": "/System/Library/BulletinBoardPlugins/MailDataProvider.bundle/MailDataProvider",
+      "image_sha256": "580dd0de89f218becade540c188fd78fdab20e3772cf6b5ef2c1a2770924916f",
+      "cdhash": "091f00d5aefa58c79bbdd8b0f28f1461798235b6",
+      "bytes": 44752
+    },
+    {
+      "path": "/System/Library/BulletinBoardPlugins/PassesBulletinBoardPlugin.bundle/PassesBulletinBoardPlugin",
+      "image_sha256": "8e698587be52d1f1175173d67d47119c4eee6727e5f306fa7a2d6334acd46338",
+      "cdhash": "8dd54a59b7c24d06c17d421795f0337ff44524a4",
+      "bytes": 21152
+    },
+    {
+      "path": "/System/Library/BulletinBoardPlugins/PhotoLibraryDataProvider.bundle/PhotoLibraryDataProvider",
+      "image_sha256": "da53efaa479edc957baf4a21e15a36381bba9179d259435bc32e7e16b19a8b83",
+      "cdhash": "cd6e9726fbb76b01c9d86a7550025851beeb29a9",
+      "bytes": 27440
+    },
+    {
+      "path": "/System/Library/BulletinBoardPlugins/PushDataProviderFactory.bundle/PushDataProviderFactory",
+      "image_sha256": "3792981f9b48c1c0ed98981b69a8b5f43b2e0f99d7f6730971c407699b3f5f34",
+      "cdhash": "3e65344a511dc9f71fdab4d60248ab9f33cd69c1",
+      "bytes": 28208
+    },
+    {
+      "path": "/System/Library/WeeAppPlugins/SocialWeeApp.bundle/SocialWeeApp",
+      "image_sha256": "e32dda347fdd00bd1032266410ba79dbaeb3d18d6523b0a460004b4a1e4e421f",
+      "cdhash": "7b883acc303bfcfb9933c05b259e455327c6baf6",
+      "bytes": 55296
+    },
+    {
+      "path": "/System/Library/WeeAppPlugins/StocksWeeApp.bundle/StocksWeeApp",
+      "image_sha256": "a3d99e5aca9affbfe7d78422417072137117fbf5bae96cf15bd78ee11d3c15cf",
+      "cdhash": "29f66a89497584ddf491869044a58e8c99640173",
+      "bytes": 50672
+    },
+    {
+      "path": "/System/Library/WeeAppPlugins/WeatherNotifications.bundle/WeatherNotifications",
+      "image_sha256": "c0f3fc57b8739ac7aa7a2adc96ea1ae0d5c6736454fd44962e8fa36dbb44de44",
+      "cdhash": "b238dcb1f388a416954e30ba1295eb7e22d9db36",
+      "bytes": 67120
+    }
+  ]
+}

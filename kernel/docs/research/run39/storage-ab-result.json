@@ -1,0 +1,47 @@
+{
+  "cases": [
+    {
+      "probe": 147,
+      "virtual_card_bytes": 4294967296,
+      "mounted_HFS_header": {
+        "block_size": 8192,
+        "total_bytes": 1782611968,
+        "free_bytes": 142901248
+      },
+      "RAM_COW_capacity_pages": 7315,
+      "RAM_COW_used_pages": 1647,
+      "exception": "NSObjectInaccessibleException",
+      "reason": "This application is not allowed to access Photo data.",
+      "caller_canonical": "0x3630d65c"
+    },
+    {
+      "probe": 148,
+      "virtual_card_bytes": 34359738368,
+      "mounted_HFS_header": {
+        "block_size": 8192,
+        "total_bytes": 3221225472,
+        "free_bytes": 1581522944
+      },
+      "RAM_COW_capacity_pages": 7315,
+      "RAM_COW_used_pages": 1660,
+      "exception": "NSObjectInaccessibleException",
+      "reason": "This application is not allowed to access Photo data.",
+      "caller_canonical": "0x3630d65c"
+    }
+  ],
+  "result": "additional real HFS capacity and32GiB SD do not remove current native authorization exception",
+  "code_forks_identical": [
+    "MobileSlideShow",
+    "assetsd",
+    "tccd",
+    "SpringBoard",
+    "backboardd",
+    "dyld_shared_cache_armv7"
+  ],
+  "large_HFS_fsck_exit": 0,
+  "production_ROOTFS_unchanged_sha256": "9f9a150d33ce9dd824ff5df920d1b4fdad6f2e4a43c81f2df97987b9c58a4e77",
+  "new_kernel_or_auth_patch": false,
+  "physical_sd_access": false,
+  "photos_fixed": false,
+  "scope": "same first native exception; downstream database/migration/storage constraints remain untested until native access/services work; COW snapshot is not a durable write proof"
+}

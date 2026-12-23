@@ -1,0 +1,33 @@
+{
+  "donor_sha256": "ec4787ac012567f9c10ba2d5ab611058545bce7e17cd95ef310eba94bfca9b78",
+  "manifest_sha256": "409ecd291e2a83c992e75244603e747c520adf3d8bb82c77c0738d17174f2b74",
+  "modules": [
+    {
+      "name": "Sandbox",
+      "relocations": 465,
+      "imports": 154,
+      "active_hooks": 105,
+      "base": "0x8068f000",
+      "size": 45056,
+      "kmod_offset": "0x9888"
+    },
+    {
+      "name": "AppleMatch",
+      "relocations": 9,
+      "imports": 5,
+      "active_hooks": 0,
+      "base": "0x8068b000",
+      "size": 16384,
+      "kmod_offset": "0x2014"
+    }
+  ],
+  "tests": {
+    "loader_original_enabled": 16,
+    "photos_core_original_enabled": 45,
+    "freestanding_arm_generated_c": "compiled",
+    "real_host_link_mismatch": "rejected"
+  },
+  "native_execution": false,
+  "photos_fixed": false,
+  "unknown_mac_callback_abi": true
+}

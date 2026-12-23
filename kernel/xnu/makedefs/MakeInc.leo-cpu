@@ -1,0 +1,21 @@
+# Leo run23: bounded per-object optimization; the rest of XNU keeps its flags.
+# Existing C_RULE/P_RULE filter _CFLAGS_RM and append _CFLAGS_ADD. Restrict this
+# to RELEASE ARM Leo, retain soft-float and disable both vectorizers explicitly.
+ifeq ($(ARCH_CONFIG),ARM)
+ifeq ($(MACHINE_CONFIG),QSD8250_LEO)
+ifeq ($(KERNEL_CONFIG),RELEASE)
+LEO_CPU_OPT ?= 1
+LEO_CPU_OPT_OBJECTS := $(filter leo_scanout_fast.o IOS6LeoPPP.cpo IOS7LeoHFSFile.cpo leo_cow.o fat_locator.o,$(OBJS))
+# Flags are not tracked by the legacy dependency generator. Recompile only this
+# small allowlist on each build so a 1 -> 0 -> 1 profile switch cannot reuse
+# stale objects; no destructive clean or changes to the global flags required.
+.PHONY: leo_cpu_profile_force
+leo_cpu_profile_force:
+$(LEO_CPU_OPT_OBJECTS): $(SRCROOT)/makedefs/MakeInc.leo-cpu leo_cpu_profile_force
+ifeq ($(LEO_CPU_OPT),1)
+$(foreach object,$(LEO_CPU_OPT_OBJECTS),$(eval $(object)_CFLAGS_RM := $(sort $($(object)_CFLAGS_RM) -O0 -O1 -O2 -O3 -Os -Oz -Ofast)))
+$(foreach object,$(LEO_CPU_OPT_OBJECTS),$(eval $(object)_CFLAGS_ADD := $(filter-out -O0 -O1 -O2 -O3 -Os -Oz -Ofast -fno-vectorize -fno-slp-vectorize,$($(object)_CFLAGS_ADD)) -O2 -fno-vectorize -fno-slp-vectorize))
+endif
+endif
+endif
+endif

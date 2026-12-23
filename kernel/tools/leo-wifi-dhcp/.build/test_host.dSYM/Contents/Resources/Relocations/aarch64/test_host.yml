@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     '/workspace/HD2/private-reference/worktrees/claude-run34/tools/leo-wifi-dhcp/.build/test_host'
+relocations:     []
+...

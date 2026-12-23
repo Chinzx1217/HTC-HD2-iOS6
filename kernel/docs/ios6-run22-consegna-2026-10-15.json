@@ -1,0 +1,22 @@
+{
+  "build": "run22",
+  "source_commit": "5630d2b0",
+  "full_payload_verified_files": 9,
+  "full_archive_matches_folder": true,
+  "light_crc_and_payload_matches": true,
+  "full_light_boot_matches": true,
+  "rootfs_identical_run21": true,
+  "archives": {
+    "ios6-run22-display-cache-20261015.tar.xz": {
+      "bytes": 653056540,
+      "sha256": "3315315635869237321dc463588772c67fb044cf325120515df8fa18e568d9e1"
+    },
+    "ios6-run22-update-20261015.zip": {
+      "bytes": 2748467,
+      "sha256": "f7654b3c8eb0e67f911175fe2741b8795ba0069144ef63793ba602c278dadafc"
+    }
+  },
+  "physical_card_written": false,
+  "uploaded": false,
+  "phone_run22_test_pending": true
+}

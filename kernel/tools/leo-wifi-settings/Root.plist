@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Network configuration uses HD2WIFI.CFG on the microSD. An assigned IP does not verify Internet access.</string>
+			<key>label</key>
+			<string>HTC HD2 Wi-Fi</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSTitleValueCell</string>
+			<key>get</key>
+			<string>readStatus:</string>
+			<key>label</key>
+			<string>Status</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSTitleValueCell</string>
+			<key>get</key>
+			<string>readInterface:</string>
+			<key>label</key>
+			<string>Interface</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSTitleValueCell</string>
+			<key>get</key>
+			<string>readAddress:</string>
+			<key>label</key>
+			<string>IP Address</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>refresh:</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Refresh</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>Wi-Fi HD2</string>
+</dict>
+</plist>

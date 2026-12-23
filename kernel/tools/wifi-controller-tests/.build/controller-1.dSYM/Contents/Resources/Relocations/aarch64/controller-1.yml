@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     '/workspace/HD2/private-reference/worktrees/claude-run34/tools/wifi-controller-tests/.build/controller-1'
+relocations:     []
+...

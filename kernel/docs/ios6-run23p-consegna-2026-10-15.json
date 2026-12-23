@@ -1,0 +1,44 @@
+{
+  "source_commit": "1afe0318",
+  "rootfs_unchanged": true,
+  "booter_checks": {
+    "passed": 60,
+    "failed": 0
+  },
+  "qemu": [
+    {
+      "probe": 72,
+      "args": "rel_path=XNU6P",
+      "lockscreen": true,
+      "home": true,
+      "native_touch_swipe": true,
+      "physical_hardware_tested": false,
+      "native_settings_tap_120ms": true,
+      "physical_Home_from_app": true,
+      "touch_irq_evidence": true
+    }
+  ],
+  "files": {
+    "IOS7/BOOTLOG8.BIN": {
+      "bytes": 1048576,
+      "sha256": "2ff20dcb0b92d7f8d372391feb0baedc33e6bc9fa175d5fb644460bd32a914e3"
+    },
+    "ios6/ROOTFS.HFS": {
+      "bytes": 1782611968,
+      "sha256": "f46e24a13d6f3a9ee204717ae39bb43caadf6da733ac6f34aaf8be48c43786eb"
+    },
+    "XNU6P/zImage": {
+      "bytes": 6441584,
+      "sha256": "5373fe5b2a79dae4f4f4947e118825b348e82522a18b6aa4ab518da4d7441d4a"
+    },
+    "XNU6P/startup.txt": {
+      "bytes": 55,
+      "sha256": "2ed98b858b77c5f6e341a25e683c3be94290f5baff9651501d903cc3f7b1096b"
+    }
+  },
+  "phone_touch_fix_confirmed": false,
+  "phone_bootstrap_fix_confirmed": false,
+  "wifi_connected": false,
+  "wifi_driver_absent_from_build": true,
+  "original_cpu_allowlist_identical": true
+}

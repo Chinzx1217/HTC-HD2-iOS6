@@ -1,0 +1,23 @@
+{
+  "scope": "Actual production BSD adapter source compiled/executed with host KPI mocks; not Darwin/ARM/BCM execution",
+  "passed": 37,
+  "sanitizers": [
+    "AddressSanitizer",
+    "UndefinedBehaviorSanitizer"
+  ],
+  "compiler_flags": [
+    "-Wall",
+    "-Wextra",
+    "-Werror"
+  ],
+  "automatic_leak_sanitizer": "unsupported on Apple host; explicit object/lock/ifnet/mbuf accounting checked in every case",
+  "command": "python3 tools/wifi-network-tests/run.py",
+  "sha256": {
+    "xnu/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoWiFiNetwork.h": "d9284196e09d2a110a7b0cb0df26d8695d43c75eaa26654c7337085d4d386b07",
+    "xnu/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoWiFiNetwork.cpp": "d450f18e785dcbe3d3ff5caea78426e8d87aefb7bbea5e4d112a46f24cc8cfa1",
+    "tools/wifi-network-tests/mock_bsd.h": "1d754eddca288dfc4c1e90fedaade9dabadd2c00d569aab892ae69634c7b7289",
+    "tools/wifi-network-tests/test_native_bsd.cpp": "6d744cf758d8b76294744dd1d66b4416176025b9a97e3312d4d9bcda0abdaf31",
+    "tools/wifi-network-tests/run.py": "341c7b2fb0aaa64fb163de9a8d326c6ce8f6959ba40f40fdb84992259fd2547d"
+  },
+  "native_runtime": "parent-owned; DHCP and bidirectional real network traffic remain unverified"
+}

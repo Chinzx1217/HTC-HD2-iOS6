@@ -1,0 +1,10 @@
+# RUN37: recover RUN36 hardware boot, then Photos and wallpaper
+
+User authorizes autonomous implementation and reversible local full builds. Preserve every original and existing delivery; no physical SD access or copy unless separately authorized. Reuse isolated claude-run34 worktree on new codex-run37-audio-failfast branch from fa86fb6 (kernel RUN35 unchanged). Parallel independent binary evidence and wallpaper runtime workers, root owns audio/rootfs/release.
+
+1. Verify physical log against exact RUN36 SpringBoard/cache/kernel. Record true ASLR base, ARM/Thumb state, native audio calls and caller failure semantics. Do not patch guessed PC/file offsets. Baseline regression requires reversible removal of newly activated mediaserverd until actual device audio exists; no fake hardware success.
+2. Implement a narrowly scoped no-audio path only if native return/callback behavior is established. Test against exact hashes, idempotence/rejection, immutable source, changed instruction bounds, legacy SHA1 ad hoc and unchanged entitlements/CMS. Keep kernel RUN35, build full local image and MAGLDR files. Guest proves regression safety only, hardware boot claim requires phone.
+3. Independently validate previously written wallpaper helper with actual native preview/save in isolated QEMU90. Integrate only a passing result; retain failures and untouched baseline. Genuine Photos authorization remains service/Sandbox dependency, cannot be replaced by fake permission or Photos UI. Pursue actual dependency or report open blocker honestly.
+4. Full local artifact + inverse patches + originals + hashes + concise hardware instructions + MD handoff and commits. Never upload or auto-copy to card. No GPU/charging changes. Do not claim FPS or phone lockscreen without hardware evidence.
+
+Review focus: ASLR mismatch, incorrect ARM/Thumb, callback retention, no-success-without-audio, deadlock on daemon absence, preservation of stock signatures and original protections, unrelated code page identity, guest/hardware distinction.

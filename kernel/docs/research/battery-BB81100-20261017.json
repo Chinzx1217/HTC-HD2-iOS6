@@ -1,0 +1,104 @@
+{
+  "scope": "offline hypotheses only; no UI percentage or charging change",
+  "linux_commit": "52a4109e13f877d4bf97cbf03d3b640fa9cd98ce",
+  "source_sha256": {
+    "include/linux/ds2746_param_config.h": "333aa5f72aded7e3a091bb1ac3a6e08b281577b5426a5b40414125fe8baac5a3",
+    "include/linux/ds2746_battery_config.h": "83e10068164a0963c44952f422abe11d76719dea2bcd1a1937039477e8693788",
+    "drivers/power/ds2746_param.c": "01cee6559e9dd2119bb0fb7e9d15be3dfc03e59ec0bf86e4a9ef12dc774f5d99",
+    "arch/arm/mach-msm/board-htcleo.c": "7ea31f551b0cfcecff8dd654a08646d6c748609f68fff57f4e0282956450521d"
+  },
+  "log_path": "/workspace/HD2/private-reference/analysis/ios6-run38-phone-20261017/console.txt",
+  "log_sha256": "72903a88d7ecb8442c46012892bd8088c9db51253834f4f490c4cbec4f144561",
+  "complete_records": 12,
+  "valid_records": 12,
+  "connected_cable_records": 0,
+  "positive_current_records": 0,
+  "connected_cable_observations_present": false,
+  "physical_charging_verified": false,
+  "telemetry_markers": 14,
+  "first_complete_sample": {
+    "raw": {
+      "ns": 131109571899414,
+      "result": 0,
+      "valid": 1,
+      "status": 115,
+      "voltage_mv": 3935,
+      "current_ma": -470,
+      "temp_adc": 266,
+      "id_adc": 147,
+      "acr_raw": 19081,
+      "cable_known": 1,
+      "cable_raw": 0
+    },
+    "analysis": {
+      "power_on_reset": true,
+      "temperature_model_01c": 290,
+      "stock_profile_hypotheses": {
+        "Sony-1280-Formosa": 91,
+        "Sony-1280-HTE": 91,
+        "Sanyo-1250-HTE": 94,
+        "Samsung-1230": 92
+      },
+      "calibrated_percent": null,
+      "acr_percent": null,
+      "pack_identity_verified": false,
+      "pack_label_from_user": "BB81100-1230",
+      "pack_capacity_from_user_mah": 1230,
+      "selected_prediction_percent": 92,
+      "selected_curve_is_manufacturer_proof": false,
+      "cable_state": "absent_reported_by_smem",
+      "usb_or_ac_classified": false,
+      "net_current_direction": "out_of_battery",
+      "charging_proven": false,
+      "charger_control_enabled": false
+    }
+  },
+  "last_complete_sample": {
+    "raw": {
+      "ns": 131447282226562,
+      "result": 0,
+      "valid": 1,
+      "status": 115,
+      "voltage_mv": 3952,
+      "current_ma": -234,
+      "temp_adc": 244,
+      "id_adc": 149,
+      "acr_raw": 19008,
+      "cable_known": 1,
+      "cable_raw": 0
+    },
+    "analysis": {
+      "power_on_reset": true,
+      "temperature_model_01c": 310,
+      "stock_profile_hypotheses": {
+        "Sony-1280-Formosa": 85,
+        "Sony-1280-HTE": 85,
+        "Sanyo-1250-HTE": 86,
+        "Samsung-1230": 84
+      },
+      "calibrated_percent": null,
+      "acr_percent": null,
+      "pack_identity_verified": false,
+      "pack_label_from_user": "BB81100-1230",
+      "pack_capacity_from_user_mah": 1230,
+      "selected_prediction_percent": 84,
+      "selected_curve_is_manufacturer_proof": false,
+      "cable_state": "absent_reported_by_smem",
+      "usb_or_ac_classified": false,
+      "net_current_direction": "out_of_battery",
+      "charging_proven": false,
+      "charger_control_enabled": false
+    }
+  },
+  "phone_sd_log_sha256": "02b47bff5c0339e8cf219869a29af06d2f72641e3992cd728c0ffc08ca0a7e42",
+  "unit_tests": {
+    "offline_model": 7,
+    "existing_abort_diag_with_new_acr_case": 57,
+    "differential_C_model_cases": 576
+  },
+  "independent_review": "unavailable: reviewer agent usage limit; no successful independent review claimed",
+  "new_ARM_kernel_built": false,
+  "production_SD_modified": false,
+  "UI_percentage_fixed": false,
+  "charging_fixed": false
+}

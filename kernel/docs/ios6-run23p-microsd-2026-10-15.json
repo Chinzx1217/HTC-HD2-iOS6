@@ -1,0 +1,52 @@
+{
+  "volume_uuid": "00000000-0000-0000-0000-000000000000",
+  "mount": "/Volumes/SENZA NOME",
+  "backup": "/workspace/HD2/Build e consegne/HD2 - RUN26 - AVVIO E WIFI MAGLDR/SD PRIMA DELLA RUN26",
+  "rootfs_unchanged": true,
+  "rootfs_complete_readback_sha256": "f46e24a13d6f3a9ee204717ae39bb43caadf6da733ac6f34aaf8be48c43786eb",
+  "main_XNU6_unchanged": true,
+  "files": [
+    {
+      "path": "XNU6D/zImage",
+      "bytes": 6432032,
+      "sha256": "47e0ac55df238d8ea4c4415bd912d8f297bdb8d5cb561ce575162ce4277e2bbf"
+    },
+    {
+      "path": "XNU6D/startup.txt",
+      "bytes": 55,
+      "sha256": "2ed98b858b77c5f6e341a25e683c3be94290f5baff9651501d903cc3f7b1096b"
+    },
+    {
+      "path": "XNU6W/zImage",
+      "bytes": 6432032,
+      "sha256": "47e0ac55df238d8ea4c4415bd912d8f297bdb8d5cb561ce575162ce4277e2bbf"
+    },
+    {
+      "path": "XNU6W/startup.txt",
+      "bytes": 71,
+      "sha256": "2a4c8c35fc0d9e5bf612810ad643dc67de32959d02dcc0a6fbf256dba19d4e7c"
+    },
+    {
+      "path": "XNU6P/zImage",
+      "bytes": 6441584,
+      "sha256": "5373fe5b2a79dae4f4f4947e118825b348e82522a18b6aa4ab518da4d7441d4a"
+    },
+    {
+      "path": "XNU6P/startup.txt",
+      "bytes": 55,
+      "sha256": "2ed98b858b77c5f6e341a25e683c3be94290f5baff9651501d903cc3f7b1096b"
+    },
+    {
+      "path": "IOS7/BOOTLOG8.BIN",
+      "bytes": 1048576,
+      "sha256": "2ff20dcb0b92d7f8d372391feb0baedc33e6bc9fa175d5fb644460bd32a914e3"
+    },
+    {
+      "path": "LEGGIMI-RUN26.txt",
+      "bytes": 687,
+      "sha256": "0c5125b21cf8b3c5a435912cef0618d46e3abcefdf81593e76ce2ed9f9a1c65d"
+    }
+  ],
+  "deleted": [],
+  "ejected": false
+}

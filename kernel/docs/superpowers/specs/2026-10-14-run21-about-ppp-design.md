@@ -1,0 +1,9 @@
+# Run21: Info e accelerazione della conversione display
+
+Richiesta: conservare copie complete/update della run20, correggere il crash di Info riferito sul telefono, abilitare MDP31 PPP per conversione BGRA/RGBA a RGB565 e scaling320x480->480x800, migliorare responsività solo dove provabile. Autonomia tecnica già autorizzata; niente upload, rimozioni di originali o espulsione SD. Baseline275ddc987, nuovo ramo localeios6-run21-about-ppp.
+
+Scelte tecniche dell’implementatore: prima riprodurre e tracciare Info nell’originale Preferences; correggere la prima dipendenza realmente errata, non saltare l’intera pagina. PPP solo per frame finale già composto, senza blending/rotazione/CSC aggiunti. Staging contiguo separato dall’IOSurface e scratchRGB565 separato dal pannello; verificare PA32, lunghezza contigua e memoria disponibile. Buffer trattenuti per tutto il boot; un timeout/errore mette definitivamente in quarantena PPP e usa CPU sul pannello, senza riutilizzare buffer ancora posseduti dall’hardware. DONE PPPbit0 e DMA_Pbit14 restano indipendenti. Controllo effettivo dei colori mediante prova hardware iniziale prima di fidarsi del solo DONE. Coefficienti/phase FIR derivati dal Linux pinned; nessun reset/gating globale inventato.
+
+Sorgenti: Linux52a4109e13f877d4bf97cbf03d3b640fa9cd98ce (blob verificati), QEMUhtcleo locale. QEMU ignora FIR/fasi/clock/cache e non misura prestazioni hardware; tutte queste limitazioni devono comparire nel rendiconto. Nessuna nuova promessa FPS. Valutare ottimizzazione del converter CPU preservando output esatto e bounded fatal ownership.
+
+Consegna: commit, build completa e aggiornamento locale separati dalla run20 protetta; regressioni Home/doppioHome/Power/touch/sfondo/Impostazioni e Info. Telefono necessario per nuova conferma di cache, clock, colori, stabilità e velocità PPP. Fornire percorso XNU6 e variante/parametro CPU per confronto e ripristino.

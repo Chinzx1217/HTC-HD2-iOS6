@@ -1,0 +1,50 @@
+From 46ce3add69cb66d0d947bc89af17d6e0604861da Mon Sep 17 00:00:00 2001
+From: "xnu-hd2 bring-up (Claude)" <noreply@anthropic.com>
+Date: Wed, 7 Oct 2026 00:11:52 +0200
+Subject: [PATCH 7/7] htchd2: live MDP retarget only while LCDC is running
+
+A cLK built with DISPLAY_SPLASH_SCREEN calls display_shutdown() ->
+lcdc_shutdown() before the jump (aboot.c:218-221, lcdc.c:157-160), which
+writes MDP+0xE0000 (LCDC_EN) = 0. The live path never re-enabled it, so
+the panel would stay dark while every register check (ours and the
+kernel leo_dma_ok) passed. Require LCDC_EN=1 for the live path; otherwise
+use the HtcLeoPkg ReconfigFb sequence, which sets LCDC_EN=1. Warn if
+LCDC_EN still reads 0 afterwards. Found in review.
+---
+ arch/arm/plat-htchd2/leo_handoff.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/plat-htchd2/leo_handoff.c b/arch/arm/plat-htchd2/leo_handoff.c
+index 6543888..04f2591 100644
+--- a/arch/arm/plat-htchd2/leo_handoff.c
++++ b/arch/arm/plat-htchd2/leo_handoff.c
+@@ -187,8 +187,16 @@ static void leo_display_transition(void)
+ 	dsb();
+ 
+ 	target_cfg = (leo_inherited.config & ~LEO_DMA_CFG_CHECK_MASK) | LEO_DMA_CFG_CHECK_VALUE;
++	/*
++	 * Live retarget only while LCDC is running. A cLK built with
++	 * DISPLAY_SPLASH_SCREEN calls display_shutdown() -> lcdc_shutdown()
++	 * before the jump (cLK app/aboot/aboot.c:218-221,
++	 * platform/msm_shared/lcdc.c:157-160), writing MDP+0xE0000 = 0; the
++	 * reconfigure path below re-enables it.
++	 */
+ 	if ((leo_inherited.config & LEO_DMA_CFG_CHECK_MASK) == LEO_DMA_CFG_CHECK_VALUE &&
+-	    leo_inherited.size == LEO_DMA_SIZE_VALUE && leo_inherited.out_xy == 0) {
++	    leo_inherited.size == LEO_DMA_SIZE_VALUE && leo_inherited.out_xy == 0 &&
++	    (leo_inherited.lcdc_en & 1U)) {
+ 		/*
+ 		 * Format already what the kernel requires: retarget the running
+ 		 * LCDC DMA like legacy HD2 Linux lcdc_dma_start()
+@@ -243,6 +251,8 @@ void leo_display_init(void)
+ 	       leo_inherited_drawable ? "RGB565 480x800 (marker 5000 drawn)" : "not drawable",
+ 	       leo_display_method);
+ 	leo_print_mdp("now", &leo_final);
++	if (!(leo_final.lcdc_en & 1U))
++		printf("[leo] WARNING: LCDC_EN still 0 after the transition\n");
+ 	if (!leo_dma_state_ok(&leo_final)) {
+ 		leo_fill16(LEO_FB_BASE, LEO_FB_BYTES, 0xf800);
+ 		if (leo_inherited_drawable)
+-- 
+2.43.0
+

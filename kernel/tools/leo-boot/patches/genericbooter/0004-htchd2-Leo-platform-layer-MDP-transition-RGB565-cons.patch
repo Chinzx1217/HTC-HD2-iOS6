@@ -1,0 +1,999 @@
+From 3adadb991b3cf2a1f41dc0fc2a80475cb6f4eafa Mon Sep 17 00:00:00 2001
+From: "xnu-hd2 bring-up (Claude)" <noreply@anthropic.com>
+Date: Tue, 6 Oct 2026 23:44:33 +0200
+Subject: [PATCH 4/7] htchd2: Leo platform layer (MDP transition, RGB565
+ console, handoff)
+
+New, isolated, RECONSTRUCTED where noted:
+- leo_handoff.h: byte-identical copy of xnu-hd2
+  pexpert/pexpert/arm/leo_handoff.h (sha256 9bfd80d2...).
+- leo_platform.h: values the QSD8250_LEO kernel validates (MDP block,
+  DMA_P acceptance mask, 480x800 RGB565 framebuffer at legacy HD2 Linux
+  MSM_FB_BASE 0x03800000, XNU RAM plan) with their sources.
+- leo_handoff.c:
+  - display transition: record inherited DMA_P state; draw marker 5000
+    on the inherited scanout if it is an RGB565 frame; retarget DMA_P to
+    the new framebuffer (live, as legacy Linux lcdc_dma_start, when the
+    format already passes the kernel check; otherwise the HtcLeoPkg
+    ReconfigFb sequence changing only the checked fields); verify the
+    readback against the kernel leo_dma_ok() and halt on screen otherwise.
+  - checkpoint boxes identical in glyph/geometry to the kernel leo_render().
+  - ATAG walk (bounded), machine type 2524 check, command line from
+    ATAG_CMDLINE, XNU RAM plan.
+  - 128-byte /chosen/ios7lab-leo-handoff fill, flattened-tree patching and
+    a mirror of the kernel leo_video_ok()/handoff checks before the jump.
+- fb.c: RGB565 console on that framebuffer (was 32-bit pixels at
+  0x02A00000), wraps instead of writing past the frame, unsigned glyph
+  index.
+- debug.c: init_debug() runs the display transition before any output.
+- linkerscript: __payload_end after the embedded images.
+---
+ arch/arm/common/linkerscript.lds.S  |   1 +
+ arch/arm/plat-htchd2/Makefile       |   2 +-
+ arch/arm/plat-htchd2/debug.c        |   7 +-
+ arch/arm/plat-htchd2/fb.c           | 111 +++---
+ arch/arm/plat-htchd2/leo_handoff.c  | 549 ++++++++++++++++++++++++++++
+ arch/arm/plat-htchd2/leo_handoff.h  |  99 +++++
+ arch/arm/plat-htchd2/leo_platform.h |  94 +++++
+ 7 files changed, 814 insertions(+), 49 deletions(-)
+ create mode 100644 arch/arm/plat-htchd2/leo_handoff.c
+ create mode 100644 arch/arm/plat-htchd2/leo_handoff.h
+ create mode 100644 arch/arm/plat-htchd2/leo_platform.h
+
+diff --git a/arch/arm/common/linkerscript.lds.S b/arch/arm/common/linkerscript.lds.S
+index b32a6cb..1ca3f5c 100644
+--- a/arch/arm/common/linkerscript.lds.S
++++ b/arch/arm/common/linkerscript.lds.S
+@@ -108,6 +108,7 @@ so
+   .mach : { images/Mach.o }
+   .rdsk : { images/Ramdisk.o }
+   .xmdt : { images/DeviceTree.o }
++  __payload_end = . ;
+ 
+ }
+ 
+diff --git a/arch/arm/plat-htchd2/Makefile b/arch/arm/plat-htchd2/Makefile
+index 7db3059..78c1263 100644
+--- a/arch/arm/plat-htchd2/Makefile
++++ b/arch/arm/plat-htchd2/Makefile
+@@ -1 +1 @@
+-obj-y	= debug.o fb.o
+\ No newline at end of file
++obj-y	= debug.o fb.o leo_handoff.o
+\ No newline at end of file
+diff --git a/arch/arm/plat-htchd2/debug.c b/arch/arm/plat-htchd2/debug.c
+index b5f4946..7259ddd 100644
+--- a/arch/arm/plat-htchd2/debug.c
++++ b/arch/arm/plat-htchd2/debug.c
+@@ -31,6 +31,7 @@
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include "msmuart.h"
++#include "leo_platform.h"
+ 
+ 
+ #define barrier()               __asm__ __volatile__("": : :"memory");
+@@ -95,7 +96,11 @@ static void putc_wrapper(void *p, char c)
+ void init_debug(void)
+ {
+     init_printf(NULL, putc_wrapper);
+-    Msm_console_init();
++    /*
++     * Point MDP DMA_P at the framebuffer the kernel accepts and start the
++     * console there (leo_handoff.c). Must run before any printf.
++     */
++    leo_display_init();
+     printf("debug_init()\n");
+ }
+ 
+diff --git a/arch/arm/plat-htchd2/fb.c b/arch/arm/plat-htchd2/fb.c
+index 7e0bb53..86c037c 100644
+--- a/arch/arm/plat-htchd2/fb.c
++++ b/arch/arm/plat-htchd2/fb.c
+@@ -1,79 +1,96 @@
+ //
+ // Thank you @zhuowei! <3
+ //
++// HTC HD2 framebuffer console for GenericBooter.
++//
++// Draws RGB565 into the framebuffer the xnu-hd2 QSD8250_LEO kernel accepts
++// (LEO_FB_BASE, 480x800, 960 bytes per row; see leo_platform.h). The MDP is
++// pointed at this buffer by leo_display_init() before the console is used.
++// The previous version drew 32-bit pixels at 0x02A00000, which cLK scans as
++// RGB565 (cLK target/htcleo/platform.c:20-38).
++//
+ 
+ #include <string.h>
++#include <stdint.h>
++#include "leo_platform.h"
+ 
+ #define FONT_WIDTH 8
++#define LINE_HEIGHT (FONT_WIDTH + 1)
+ 
+-/* Don't change that */
+-#define MSM_SMI_BASE                0x00000000
+-#define MSM_SMI_SIZE                0x04000000
+-
+-/* Begin SMI region */
+-/* First part of SMI is used for OEMSBL & AMSS */
+-#define MSM_PMEM_SMI_BASE        (MSM_SMI_BASE + 0x02500000)
+-#define MSM_PMEM_SMI_SIZE        0x01B00000
+-
+-#define MSM_FB_BASE                0x02A00000
+-#define MSM_FB_SIZE                0x00600000
+-
+-#define VIDEOBASE MSM_FB_BASE
+-#define WIDTH 480
+-#define HEIGHT 800
++/* Rows 0..55 hold the checkpoint box (y 8..48), as in the kernel. */
++#define CONSOLE_TOP 56
++#define CONSOLE_FG 0xffff
++#define CONSOLE_BG 0x0000
+ 
+ //Font taken from Minecraft.
+ 
+ #include "consolefont.c"
+ 
+-int Msm_console_row = 0;
+-int Msm_console_col = 0;
++static int Msm_console_row = CONSOLE_TOP;
++static int Msm_console_col = 0;
+ 
+-void Msm_framebuffer_drawRect(int beginX, int beginY, int width, int height, int color) {
+-	for (int y = beginY; y < beginY + height; y++) {
+-		for (int x = beginX; x < beginX + width; x++) {
+-			int loc = VIDEOBASE + (((y * WIDTH) + x) * 4);
+-			*((int*) loc) = color;
+-		}
+-	}
++static inline volatile uint16_t *fb_pixel(int x, int y)
++{
++	return (volatile uint16_t *)LEO_FB_BASE + y * LEO_PANEL_WIDTH + x;
+ }
+ 
+-void Msm_framebuffer_setPixel(int x, int y, int color) {
+-	int loc = VIDEOBASE + (((y * WIDTH) + x) * 4);
+-	*((int*) loc) = color;
++static void Msm_framebuffer_fillRows(int beginY, int rows, uint16_t color)
++{
++	for (int y = beginY; y < beginY + rows && y < (int)LEO_PANEL_HEIGHT; y++)
++		for (int x = 0; x < (int)LEO_PANEL_WIDTH; x++)
++			*fb_pixel(x, y) = color;
+ }
+ 
+-int Msm_framebuffer_drawCharacter(char mychar, int screenr, int screenc) {
+-	int index = ((int) mychar) * FONT_WIDTH;
++static int Msm_framebuffer_drawCharacter(unsigned char mychar, int screenr, int screenc)
++{
++	int index = (int)mychar * FONT_WIDTH;
+ 	int rr, cc;
+ 	for (rr = 0; rr < FONT_WIDTH; rr++) {
+-		int myrow = console_font[index + rr];
++		int myrow = (unsigned char)console_font[index + rr];
+ 		for (cc = 0; cc < FONT_WIDTH; cc++) {
+-			int thisPixel = (myrow >> (FONT_WIDTH - 1 - cc)) & 0x1;
+-			if (thisPixel) {
+-				Msm_framebuffer_setPixel(screenc + cc, screenr + rr, 0xffffff);
+-			}
++			if ((myrow >> (FONT_WIDTH - 1 - cc)) & 0x1)
++				*fb_pixel(screenc + cc, screenr + rr) = CONSOLE_FG;
+ 		}
+ 	}
+-	return console_font_widths[(int) mychar] + 1;
++	return console_font_widths[mychar] + 1;
+ }
+ 
+-void Msm_console_init(void) {
+-	memset((void*)0x02B00000, 0xcc, 480 * 800 * 2);
++/* Start a new text line; wrap to the top of the text area instead of
++ * writing past the 768000-byte frame. */
++static void Msm_console_newline(void)
++{
+ 	Msm_console_col = 0;
+-	Msm_console_row = 0;
+-	Msm_framebuffer_drawRect(0, 0, WIDTH, HEIGHT, 0);
++	Msm_console_row += LINE_HEIGHT;
++	if (Msm_console_row + LINE_HEIGHT > (int)LEO_PANEL_HEIGHT)
++		Msm_console_row = CONSOLE_TOP;
++	Msm_framebuffer_fillRows(Msm_console_row, LINE_HEIGHT, CONSOLE_BG);
+ }
+ 
+-void Msm_console_putchar(char c) {
++void leo_fb_console_init(void)
++{
++	Msm_console_col = 0;
++	Msm_console_row = CONSOLE_TOP;
++	Msm_framebuffer_fillRows(CONSOLE_TOP, LEO_PANEL_HEIGHT - CONSOLE_TOP, CONSOLE_BG);
++}
++
++void Msm_console_init(void)
++{
++	leo_fb_console_init();
++}
++
++void Msm_console_putchar(char c)
++{
+ 	if (c == '\n') {
+-		Msm_console_row += (FONT_WIDTH + 1);
+-		Msm_console_col = 0;
++		Msm_console_newline();
+ 		return;
+ 	}
+-	Msm_console_col += Msm_framebuffer_drawCharacter(c, Msm_console_row, Msm_console_col);
+-	if (Msm_console_col + FONT_WIDTH > WIDTH) {
+-		Msm_console_row += (FONT_WIDTH + 1);
+-		Msm_console_col = 0;
+-	}
++	if (Msm_console_col + FONT_WIDTH > (int)LEO_PANEL_WIDTH)
++		Msm_console_newline();
++	Msm_console_col += Msm_framebuffer_drawCharacter((unsigned char)c,
++	                                                 Msm_console_row, Msm_console_col);
++}
++
++void leo_fb_putc(char c)
++{
++	Msm_console_putchar(c);
+ }
+diff --git a/arch/arm/plat-htchd2/leo_handoff.c b/arch/arm/plat-htchd2/leo_handoff.c
+new file mode 100644
+index 0000000..3296f60
+--- /dev/null
++++ b/arch/arm/plat-htchd2/leo_handoff.c
+@@ -0,0 +1,549 @@
++/*
++ * RECONSTRUCTED cLK -> XNU handoff layer for the HTC HD2 (QSD8250 "Leo").
++ *
++ * The original xnu-hd2 loader is unpublished. This file implements the
++ * contract the published QSD8250_LEO kernel validates, and nothing more:
++ *   - xnu pexpert/arm/pe_qsd8250_leo.c leo_video_ok(), leo_dma_ok(),
++ *     PE_init_SocSupport_stub() (128-byte /chosen handoff record);
++ *   - xnu osfmk/arm/locore.s (__start: r0 = physical boot_args, L1 table at
++ *     topOfKernelData, SMI/MDP identity maps);
++ *   - xnu pexpert/pexpert/arm/leo_handoff.h (copied byte-for-byte here).
++ * Evidence for every value is in xnu-hd2 docs/leo-bootloader-plan.md.
++ * It is isolated so the original loader can replace it: delete this file and
++ * the CONFIG_BOARD_HTC_HD2 hooks in init/main.c, init/bootx.c,
++ * arch/arm/common/start.S and arch/arm/plat-htchd2/debug.c.
++ */
++
++#include "genboot.h"
++#include "helper.h"
++#include <stdio.h>
++#include "leo_platform.h"
++
++extern char _start[];
++extern char __payload_end[];     /* linker script: end of the embedded images */
++
++/* Flat-tree lookup from core/device_tree.c (not declared in device_tree.h);
++ * its private status enum defines success as 1. */
++extern int DTLookupEntry(const DTEntry searchPoint, const char *pathName, DTEntry *foundEntry);
++#define LEO_DT_SUCCESS 1
++
++/* ---- layout contracts with the kernel (xnu genassym/assym.s values) ---- */
++_Static_assert(sizeof(ios7lab_leo_handoff) == IOS7LAB_LEO_HANDOFF_BYTES, "handoff size");
++_Static_assert(__builtin_offsetof(ios7lab_leo_handoff, entry_sctlr) == LEO_HANDOFF_OFF_ENTRY_SCTLR, "sctlr offset");
++_Static_assert(__builtin_offsetof(ios7lab_leo_handoff, entry_cpsr) == LEO_HANDOFF_OFF_ENTRY_CPSR, "cpsr offset");
++_Static_assert(__builtin_offsetof(boot_args, Version) == 2, "BOOT_ARGS_VERSION");
++_Static_assert(__builtin_offsetof(boot_args, virtBase) == 4, "BOOT_ARGS_VIRTBASE");
++_Static_assert(__builtin_offsetof(boot_args, physBase) == 8, "BOOT_ARGS_PHYSBASE");
++_Static_assert(__builtin_offsetof(boot_args, memSize) == 12, "BOOT_ARGS_MEMSIZE");
++_Static_assert(__builtin_offsetof(boot_args, topOfKernelData) == 16, "BOOT_ARGS_TOP_OF_KERNEL");
++_Static_assert(__builtin_offsetof(boot_args, Video) == 20, "BOOT_ARGS_VIDEO_BASE");
++_Static_assert(__builtin_offsetof(boot_args, machineType) == 44, "machineType");
++_Static_assert(__builtin_offsetof(boot_args, deviceTreeP) == 48, "BOOT_ARGS_DEVICETREEP");
++_Static_assert(__builtin_offsetof(boot_args, deviceTreeLength) == 52, "deviceTreeLength");
++_Static_assert(__builtin_offsetof(boot_args, commandLine) == 56, "CommandLine");
++_Static_assert(sizeof(boot_args) == 312, "boot_args size");
++
++/* ATAG codes (Linux arch/arm/include/uapi/asm/setup.h; cLK app/aboot/aboot.c,
++ * target/htcleo/atags.c). */
++#define ATAG_NONE           0x00000000U
++#define ATAG_CORE           0x54410001U
++#define ATAG_MEM            0x54410002U
++#define ATAG_INITRD2        0x54420005U
++#define ATAG_CMDLINE        0x54410009U
++#define ATAG_CLK_MAGL       0x4c47414dU     /* cLK private "MAGL" tag */
++#define ATAG_MSM_PARTITION  0x4d534d70U
++
++#define LEO_SMI_END         0x04000000U     /* hd2k board-htcleo.h:25-26 */
++#define LEO_EBI1_START      0x11800000U     /* hd2k board-htcleo.h:21 */
++#define LEO_EBI1_END        0x30000000U     /* HtcLeoPkg.dsc:47-49 */
++
++#define LEO_BOOT_ARGS_LINE  256
++
++static inline uint32_t rd32(uint32_t a) { return *(volatile uint32_t *)a; }
++static inline void wr32(uint32_t a, uint32_t v) { *(volatile uint32_t *)a = v; }
++static inline void dsb(void) { __asm__ volatile("dsb sy" ::: "memory"); }
++
++/* ------------------------------------------------------------------ */
++/* Checkpoint rendering: same glyphs and geometry as the kernel's       */
++/* leo_render() (pe_qsd8250_leo.c), so loader and kernel codes share    */
++/* one screen position: cyan 8-digit call site at y=8, white 4-digit    */
++/* code at y=28, inside the box x 8..88, y 8..48.                        */
++/* ------------------------------------------------------------------ */
++static const unsigned char leo_hex[16][7] = {
++ {6,9,9,9,9,9,6},{2,6,2,2,2,2,7},{6,9,1,2,4,8,15},{14,1,1,6,1,1,14},
++ {2,6,10,10,15,2,2},{15,8,8,14,1,1,14},{6,8,8,14,9,9,6},{15,1,2,2,4,4,4},
++ {6,9,9,6,9,9,6},{6,9,9,7,1,1,6},{6,9,9,15,9,9,9},{14,9,9,14,9,9,14},
++ {7,8,8,8,8,8,7},{14,9,9,9,9,9,14},{15,8,8,14,8,8,15},{15,8,8,14,8,8,8}
++};
++
++static void leo_digit(volatile uint16_t *fb, unsigned int digit, unsigned int x,
++                      unsigned int y, uint16_t color)
++{
++	unsigned int row, bit, a, b;
++	for (row = 0; row < 7; row++)
++		for (bit = 0; bit < 4; bit++)
++			if (leo_hex[digit & 15][row] & (8U >> bit))
++				for (a = 0; a < 2; a++)
++					for (b = 0; b < 2; b++)
++						fb[(y + row * 2 + a) * LEO_PANEL_WIDTH + x + bit * 2 + b] = color;
++}
++
++static void leo_number(volatile uint16_t *fb, uint32_t value, unsigned int digits,
++                       unsigned int y, uint16_t color)
++{
++	unsigned int i;
++	for (i = 0; i < digits; i++)
++		leo_digit(fb, (value >> ((digits - i - 1) * 4)) & 15, 8 + i * 10, y, color);
++}
++
++static void leo_render_box(volatile uint16_t *fb, uint32_t callsite, uint32_t code)
++{
++	unsigned int x, y;
++	for (y = 8; y < 48; y++)
++		for (x = 8; x < 88; x++)
++			fb[y * LEO_PANEL_WIDTH + x] = 0;
++	leo_number(fb, callsite, 8, 8, 0x07ff);
++	leo_number(fb, code, 4, 28, 0xffff);
++}
++
++static int leo_display_ready;
++static leo_mdp_state leo_inherited, leo_final;
++static int leo_inherited_drawable;
++static const char *leo_display_method = "none";
++
++void leo_checkpoint(unsigned int stage)
++{
++	uint32_t callsite = (((uint32_t)__builtin_return_address(0)) & ~1U) - 4U;
++	uint32_t code = IOS7LAB_LEO_STAGE_BASE | stage;
++
++	if (leo_display_ready)
++		leo_render_box((volatile uint16_t *)LEO_FB_BASE, callsite, code);
++	printf("[leo] checkpoint %04x at %08x\n", code, callsite);
++}
++
++/* ------------------------------------------------------------------ */
++/* Display transition                                                   */
++/* ------------------------------------------------------------------ */
++static void leo_mdp_read(leo_mdp_state *s)
++{
++	dsb();
++	s->config = rd32(LEO_MDP_DMA_P_CONFIG);
++	s->size = rd32(LEO_MDP_DMA_P_SIZE);
++	s->ibuf_addr = rd32(LEO_MDP_DMA_P_IBUF_ADDR);
++	s->y_stride = rd32(LEO_MDP_DMA_P_IBUF_Y_STRIDE);
++	s->out_xy = rd32(LEO_MDP_DMA_P_OUT_XY);
++	s->lcdc_en = rd32(LEO_MDP_LCDC_EN);
++}
++
++static int leo_range_ok(uint32_t base, uint32_t bytes, uint32_t lo, uint32_t hi)
++{
++	return base >= lo && base <= hi && bytes <= hi - base;
++}
++
++/*
++ * Only draw on the inherited scanout buffer when it is evidently a 480x800
++ * RGB565 frame (cLK's own view, target/htcleo/platform.c:20-38) inside SMI or
++ * EBI1 RAM and clear of this booter's image.
++ */
++static int leo_inherited_fb_drawable(const leo_mdp_state *s)
++{
++	uint32_t base = s->ibuf_addr;
++	if (base == 0 || (base & 3) || s->y_stride != LEO_FB_ROW_BYTES ||
++	    s->size != LEO_DMA_SIZE_VALUE ||
++	    (s->config & LEO_DMA_CFG_IBUF_FMT_MASK) != LEO_DMA_CFG_IBUF_RGB565)
++		return 0;
++	if (!leo_range_ok(base, LEO_FB_BYTES, 0, LEO_SMI_END) &&
++	    !leo_range_ok(base, LEO_FB_BYTES, LEO_EBI1_START, LEO_EBI1_END))
++		return 0;
++	if (base < (uint32_t)__payload_end && base + LEO_FB_BYTES > (uint32_t)_start)
++		return 0;
++	return 1;
++}
++
++static int leo_dma_state_ok(const leo_mdp_state *s)
++{
++	/* Mirrors the kernel's leo_dma_ok(). */
++	return (s->config & LEO_DMA_CFG_CHECK_MASK) == LEO_DMA_CFG_CHECK_VALUE &&
++	       s->size == LEO_DMA_SIZE_VALUE && s->ibuf_addr == LEO_FB_BASE &&
++	       s->y_stride == LEO_FB_ROW_BYTES && s->out_xy == 0;
++}
++
++static void leo_fill16(uint32_t base, uint32_t bytes, uint16_t color)
++{
++	volatile uint32_t *p = (volatile uint32_t *)base;
++	uint32_t v = ((uint32_t)color << 16) | color, i;
++	for (i = 0; i < bytes / 4; i++)
++		p[i] = v;
++}
++
++static void leo_display_transition(void)
++{
++	uint32_t target_cfg;
++
++	leo_mdp_read(&leo_inherited);
++	leo_inherited_drawable = leo_inherited_fb_drawable(&leo_inherited);
++	if (leo_inherited_drawable)
++		leo_render_box((volatile uint16_t *)leo_inherited.ibuf_addr,
++		               (uint32_t)leo_display_transition,
++		               IOS7LAB_LEO_STAGE_BASE | LEO_STAGE_ENTERED);
++
++	/* New framebuffer: black before it is scanned out. */
++	leo_fill16(LEO_FB_BASE, LEO_FB_BYTES, 0x0000);
++	dsb();
++
++	target_cfg = (leo_inherited.config & ~LEO_DMA_CFG_CHECK_MASK) | LEO_DMA_CFG_CHECK_VALUE;
++	if ((leo_inherited.config & LEO_DMA_CFG_CHECK_MASK) == LEO_DMA_CFG_CHECK_VALUE &&
++	    leo_inherited.size == LEO_DMA_SIZE_VALUE && leo_inherited.out_xy == 0) {
++		/*
++		 * Format already what the kernel requires: retarget the running
++		 * LCDC DMA like legacy HD2 Linux lcdc_dma_start()
++		 * (hd2_kernel drivers/video/msm/mdp_lcdc.c:237-238): stride,
++		 * then input buffer address. No LCDC disable.
++		 */
++		wr32(LEO_MDP_DMA_P_IBUF_Y_STRIDE, LEO_FB_ROW_BYTES);
++		wr32(LEO_MDP_DMA_P_IBUF_ADDR, LEO_FB_BASE);
++		leo_display_method = "live-retarget";
++	} else {
++		/*
++		 * Reconfigure as HtcLeoPkg ReconfigFb() does
++		 * (QSD8250Pkg/Library/FrameBufferConfigLib/FrameBufferConfigLib.c:
++		 * LCDC_EN=0, DMA_P CONFIG, Y_STRIDE, IBUF_ADDR, LCDC_EN=1), plus
++		 * SIZE/OUT_XY as legacy Linux lcdc init does (mdp_lcdc.c:146-151).
++		 * Only the fields the kernel validates change; the SPL's
++		 * panel-facing bits (DST bits, OUT_SEL, dither) are kept.
++		 */
++		wr32(LEO_MDP_LCDC_EN, 0);
++		dsb();
++		wr32(LEO_MDP_DMA_P_CONFIG, target_cfg);
++		wr32(LEO_MDP_DMA_P_SIZE, LEO_DMA_SIZE_VALUE);
++		wr32(LEO_MDP_DMA_P_OUT_XY, 0);
++		wr32(LEO_MDP_DMA_P_IBUF_Y_STRIDE, LEO_FB_ROW_BYTES);
++		wr32(LEO_MDP_DMA_P_IBUF_ADDR, LEO_FB_BASE);
++		dsb();
++		wr32(LEO_MDP_LCDC_EN, 1);
++		leo_display_method = "reconfigure";
++	}
++	dsb();
++	leo_mdp_read(&leo_final);
++}
++
++static void leo_print_mdp(const char *what, const leo_mdp_state *s)
++{
++	printf("[leo] MDP %s: CONFIG=%08x SIZE=%08x IBUF=%08x STRIDE=%08x OUT_XY=%08x LCDC_EN=%08x\n",
++	       what, s->config, s->size, s->ibuf_addr, s->y_stride, s->out_xy, s->lcdc_en);
++}
++
++extern void leo_fb_console_init(void);
++
++void leo_display_init(void)
++{
++	leo_display_transition();
++	leo_fb_console_init();
++	leo_display_ready = 1;
++
++	printf("[leo] GenericBooter for xnu-hd2 QSD8250_LEO (handoff layer RECONSTRUCTED)\n");
++	printf("[leo] booter %08x-%08x\n", (uint32_t)_start, (uint32_t)__payload_end);
++	leo_print_mdp("inherited", &leo_inherited);
++	printf("[leo] inherited scanout %s; transition: %s\n",
++	       leo_inherited_drawable ? "RGB565 480x800 (marker 5000 drawn)" : "not drawable",
++	       leo_display_method);
++	leo_print_mdp("now", &leo_final);
++	if (!leo_dma_state_ok(&leo_final)) {
++		leo_fill16(LEO_FB_BASE, LEO_FB_BYTES, 0xf800);
++		if (leo_inherited_drawable)
++			leo_fill16(leo_inherited.ibuf_addr, LEO_FB_BYTES, 0xf800);
++		leo_fb_console_init();
++		leo_print_mdp("inherited", &leo_inherited);
++		leo_print_mdp("now", &leo_final);
++		panic("MDP DMA_P not in the state the kernel requires (leo_dma_ok)");
++	}
++	leo_checkpoint(LEO_STAGE_DISPLAY);
++}
++
++/* ------------------------------------------------------------------ */
++/* ATAGs, machine type, command line, memory plan                       */
++/* ------------------------------------------------------------------ */
++static struct {
++	uint32_t r1, r2, end, ntags, core;
++	uint32_t mem_count, mem_start, mem_size;
++	uint32_t initrd_start, initrd_size, have_initrd;
++	uint32_t cmdline_len, have_cmdline;
++	uint32_t magl_sig, magl_ver, have_magl;
++	uint32_t msm_partition, unknown;
++} leo_atags;
++
++static char leo_cmdline[LEO_BOOT_ARGS_LINE];
++
++static void leo_parse_atags(uint32_t atags)
++{
++	uint32_t p = atags, limit = atags + LEO_ATAG_SCAN_LIMIT;
++
++	if (limit > LEO_CLK_KERNEL_ADDR)
++		limit = LEO_CLK_KERNEL_ADDR;
++	if (atags < LEO_CLK_BASE_ADDR || atags >= LEO_CLK_KERNEL_ADDR || (atags & 3))
++		panic("ATAG pointer %08x outside cLK area %08x-%08x", atags,
++		      LEO_CLK_BASE_ADDR, LEO_CLK_KERNEL_ADDR);
++
++	for (;;) {
++		uint32_t size, tag;
++		if (p + 8 > limit)
++			panic("ATAG list not terminated within %u bytes", LEO_ATAG_SCAN_LIMIT);
++		size = rd32(p);
++		tag = rd32(p + 4);
++		if (tag == ATAG_NONE) {
++			leo_atags.end = p + 8;
++			break;
++		}
++		if (size < 2 || size > (limit - p) / 4)
++			panic("ATAG %08x at %08x has bad size %u", tag, p, size);
++		leo_atags.ntags++;
++		switch (tag) {
++		case ATAG_CORE:
++			leo_atags.core = 1;
++			break;
++		case ATAG_MEM:
++			if (size >= 4) {
++				if (leo_atags.mem_count == 0) {
++					leo_atags.mem_size = rd32(p + 8);
++					leo_atags.mem_start = rd32(p + 12);
++				}
++				leo_atags.mem_count++;
++			}
++			break;
++		case ATAG_INITRD2:
++			if (size >= 4) {
++				leo_atags.initrd_start = rd32(p + 8);
++				leo_atags.initrd_size = rd32(p + 12);
++				leo_atags.have_initrd = 1;
++			}
++			break;
++		case ATAG_CMDLINE: {
++			const char *s = (const char *)(p + 8);
++			uint32_t max = (size - 2) * 4, n = 0;
++			while (n < max && n < LEO_BOOT_ARGS_LINE - 1 && s[n] != 0) {
++				leo_cmdline[n] = s[n];
++				n++;
++			}
++			leo_cmdline[n] = 0;
++			leo_atags.cmdline_len = n;
++			leo_atags.have_cmdline = 1;
++			break;
++		}
++		case ATAG_CLK_MAGL:
++			if (size >= 4) {
++				leo_atags.magl_sig = rd32(p + 8);
++				leo_atags.magl_ver = rd32(p + 12);
++				leo_atags.have_magl = 1;
++			}
++			break;
++		case ATAG_MSM_PARTITION:
++			leo_atags.msm_partition = 1;
++			break;
++		default:
++			leo_atags.unknown++;
++			break;
++		}
++		p += size * 4;
++	}
++}
++
++void leo_boot_init(uint32_t machine_type, uint32_t atags)
++{
++	uint32_t ram_end = LEO_XNU_PHYS_BASE + LEO_XNU_MEM_SIZE;
++	uint32_t heap = 24 * 1024 * 1024;
++
++	leo_atags.r1 = machine_type;
++	leo_atags.r2 = atags;
++	printf("[leo] entry r1(machine)=%u r2(atags)=%08x\n", machine_type, atags);
++	if (machine_type != IOS7LAB_LEO_MACHINE)
++		panic("machine type %u is not HTC Leo (%u)", machine_type, IOS7LAB_LEO_MACHINE);
++
++	leo_parse_atags(atags);
++	printf("[leo] ATAGs: %u tags, end %08x, CORE=%u MSM_PARTITION=%u unknown=%u\n",
++	       leo_atags.ntags, leo_atags.end, leo_atags.core, leo_atags.msm_partition,
++	       leo_atags.unknown);
++	if (leo_atags.have_magl)
++		printf("[leo] cLK tag: sig %08x version %u\n", leo_atags.magl_sig, leo_atags.magl_ver);
++	else
++		printf("[leo] no cLK MAGL tag\n");
++	if (leo_atags.mem_count)
++		printf("[leo] ATAG_MEM x%u: first %08x+%08x (logged, not used)\n",
++		       leo_atags.mem_count, leo_atags.mem_start, leo_atags.mem_size);
++	else
++		printf("[leo] no ATAG_MEM (as in cLK target/htcleo/atags.c)\n");
++	if (leo_atags.have_initrd)
++		printf("[leo] ATAG_INITRD2 %08x+%08x (ignored)\n", leo_atags.initrd_start,
++		       leo_atags.initrd_size);
++	printf("[leo] cmdline (%u): \"%s\"\n", leo_atags.cmdline_len, leo_cmdline);
++
++	/* Command line: exactly what cLK passed from boot.img. */
++	bzero(gBootArgs.commandLine, sizeof(gBootArgs.commandLine));
++	strncpy(gBootArgs.commandLine, leo_cmdline, sizeof(gBootArgs.commandLine) - 1);
++
++	/* Memory plan (no ATAG_MEM from cLK): see leo_platform.h. */
++	gBootArgs.physBase = LEO_XNU_PHYS_BASE;
++	gBootArgs.memSize = LEO_XNU_MEM_SIZE;
++	printf("[leo] XNU RAM plan %08x-%08x (%u MB)\n", LEO_XNU_PHYS_BASE, ram_end,
++	       LEO_XNU_MEM_SIZE >> 20);
++
++	/* Booter heap: top 24 MB of the plan; used only before the jump, far
++	 * above the kernel region at physBase. */
++	malloc_init((char *)(ram_end - heap), heap);
++
++	leo_checkpoint(LEO_STAGE_ATAGS);
++}
++
++/* ------------------------------------------------------------------ */
++/* Handoff record                                                       */
++/* ------------------------------------------------------------------ */
++static ios7lab_leo_handoff leo_handoff __attribute__((aligned(4)));
++static uint32_t leo_kernel_extent;
++
++void leo_note_kernel(uint32_t kernel_extent)
++{
++	leo_kernel_extent = kernel_extent;
++	printf("[leo] kernel extent %08x bytes\n", kernel_extent);
++	leo_checkpoint(LEO_STAGE_KERNEL);
++}
++
++void leo_fill_boot_args(boot_args *a)
++{
++	a->Video.v_baseAddr = LEO_FB_BASE;
++	a->Video.v_display = 1;              /* GRAPHICS_MODE, xnu pexpert/arm/boot.h:48 */
++	a->Video.v_rowBytes = LEO_FB_ROW_BYTES;
++	a->Video.v_width = LEO_PANEL_WIDTH;
++	a->Video.v_height = LEO_PANEL_HEIGHT;
++	a->Video.v_depth = 16;
++	a->machineType = leo_atags.r1;       /* validated == 2524 */
++}
++
++void leo_dt_insert_handoff(Node *chosen)
++{
++	ios7lab_leo_handoff *h = &leo_handoff;
++
++	assert(chosen);
++	bzero(h, sizeof(*h));
++	h->magic = IOS7LAB_LEO_MAGIC;
++	h->version = IOS7LAB_LEO_VERSION;
++	h->bytes = IOS7LAB_LEO_HANDOFF_BYTES;
++	h->flags = IOS7LAB_LEO_FLAGS;
++	h->machine = leo_atags.r1;
++	h->entry_sctlr = 0;                  /* written by start.S at the jump */
++	h->entry_cpsr = 0;                   /* written by start.S at the jump */
++	h->entry_atags = leo_atags.r2;
++	h->atags_end = leo_atags.end;
++	h->loader_start = (uint32_t)_start;
++	h->loader_end = (uint32_t)__payload_end;
++	if (leo_atags.have_initrd) {
++		h->initrd_start = leo_atags.initrd_start;
++		h->initrd_end = leo_atags.initrd_start + leo_atags.initrd_size;
++	}
++	h->memory_base = gBootArgs.physBase;
++	h->memory_bytes = gBootArgs.memSize;
++	h->top_of_kernel_data = 0;           /* set in leo_handoff_finalize */
++	h->kernel_extent = leo_kernel_extent;
++	h->mdp_physical = LEO_MDP_BASE;
++	h->dma_config = leo_final.config;
++	h->dma_size = leo_final.size;
++	h->dma_address = leo_final.ibuf_addr;
++	h->dma_stride = leo_final.y_stride;
++	h->dma_xy = leo_final.out_xy;
++	h->width = LEO_PANEL_WIDTH;
++	h->height = LEO_PANEL_HEIGHT;
++	h->row_bytes = LEO_FB_ROW_BYTES;
++	h->pixel_format = IOS7LAB_LEO_RGB565;
++	h->framebuffer_bytes = LEO_FB_BYTES;
++	h->checkpoint_count = 0;             /* set in leo_handoff_finalize */
++
++	DT__AddProperty(chosen, IOS7LAB_LEO_DT_PROPERTY, sizeof(*h), h);
++}
++
++/*
++ * Mirror of the kernel's leo_video_ok() (pe_qsd8250_leo.c:512-531) and the
++ * PE_init_SocSupport_stub() handoff checks, evaluated on what is actually
++ * handed over, so a contract violation stops here with a readable message
++ * instead of an invisible kernel halt.
++ */
++static void leo_check_contract(const boot_args *a, const ios7lab_leo_handoff *h)
++{
++	uint64_t fb_end = (uint64_t)a->Video.v_baseAddr + LEO_FB_BYTES;
++	uint64_t ram_end = (uint64_t)a->physBase + a->memSize;
++	uint64_t va_end = (uint64_t)a->virtBase + a->memSize;
++	const char *bad = 0;
++
++	if (a->Revision != 1 || a->Version != 2) bad = "Revision/Version";
++	else if (a->virtBase != 0x80000000U) bad = "virtBase";
++	else if (!a->memSize || (a->physBase & 0xfffffU) || (a->memSize & 0xfffffU)) bad = "RAM alignment";
++	else if (a->memSize > 0x40000000U || ram_end > 0x100000000ULL) bad = "RAM size";
++	else if (va_end > IOS7LAB_LEO_MDP_PHYSICAL) bad = "virtBase+memSize";
++	else if (a->topOfKernelData < a->physBase || (a->topOfKernelData & 0x3fffU)) bad = "topOfKernelData alignment";
++	else if ((uint64_t)a->topOfKernelData + IOS7LAB_LEO_EARLY_VM_RESERVE > ram_end) bad = "early VM reserve";
++	else if (a->machineType != IOS7LAB_LEO_MACHINE) bad = "machineType";
++	else if (a->Video.v_width != 480 || a->Video.v_height != 800 ||
++	         a->Video.v_rowBytes != 960 || a->Video.v_depth != 16 ||
++	         (a->Video.v_baseAddr & 3U)) bad = "Video geometry";
++	else if (a->Video.v_baseAddr < IOS7LAB_LEO_EARLY_FB_LOW || fb_end > IOS7LAB_LEO_EARLY_FB_HIGH) bad = "framebuffer window";
++	else if (!(ram_end <= IOS7LAB_LEO_EARLY_FB_LOW || a->physBase >= IOS7LAB_LEO_EARLY_FB_HIGH)) bad = "RAM overlaps framebuffer window";
++	else if (!(ram_end <= IOS7LAB_LEO_MDP_PHYSICAL ||
++	           a->physBase >= IOS7LAB_LEO_MDP_PHYSICAL + IOS7LAB_LEO_MDP_MAP_BYTES)) bad = "RAM overlaps MDP";
++	else if (h->magic != IOS7LAB_LEO_MAGIC || h->version != 1 || h->bytes != 128 ||
++	         h->flags != 3 || h->machine != 2524) bad = "handoff identity";
++	else if (h->mdp_physical != IOS7LAB_LEO_MDP_PHYSICAL ||
++	         h->dma_address != a->Video.v_baseAddr ||
++	         h->dma_size != LEO_DMA_SIZE_VALUE || h->dma_stride != 960 || h->dma_xy != 0 ||
++	         (h->dma_config & LEO_DMA_CFG_CHECK_MASK) != LEO_DMA_CFG_CHECK_VALUE) bad = "handoff DMA_P";
++	else if (h->width != 480 || h->height != 800 || h->row_bytes != 960 ||
++	         h->pixel_format != IOS7LAB_LEO_RGB565 || h->framebuffer_bytes != 768000) bad = "handoff geometry";
++	else if (h->memory_base != a->physBase || h->memory_bytes != a->memSize ||
++	         h->top_of_kernel_data != a->topOfKernelData) bad = "handoff memory";
++	else if (h->checkpoint_count != 5 || h->reserved0 || h->reserved1) bad = "handoff count/reserved";
++	if (bad)
++		panic("kernel contract violated: %s", bad);
++}
++
++void *leo_handoff_finalize(boot_args *args)
++{
++	uint32_t dt_pa = (uint32_t)args->deviceTreeP - args->virtBase + args->physBase;
++	uint32_t dt_end = dt_pa + args->deviceTreeLength;
++	uint32_t ba_pa = (uint32_t)args, ba_end = ba_pa + sizeof(*args);
++	uint32_t top = args->topOfKernelData, ram_end = args->physBase + args->memSize;
++	ios7lab_leo_handoff *h;
++	DTEntry chosen;
++	void *value;
++	unsigned int size;
++
++	DTInit((void *)dt_pa);
++	if (DTLookupEntry(NULL, "/chosen", &chosen) != LEO_DT_SUCCESS)
++		panic("flattened device tree has no /chosen");
++	if (DTGetProperty(chosen, IOS7LAB_LEO_DT_PROPERTY, &value, &size) != LEO_DT_SUCCESS ||
++	    size != IOS7LAB_LEO_HANDOFF_BYTES)
++		panic("flattened /chosen has no 128-byte %s", IOS7LAB_LEO_DT_PROPERTY);
++	if (((uint32_t)value & 3) || (uint32_t)value < dt_pa ||
++	    (uint32_t)value + size > dt_end)
++		panic("handoff property misplaced at %08x", (uint32_t)value);
++	leo_checkpoint(LEO_STAGE_DEVICETREE);
++
++	h = (ios7lab_leo_handoff *)value;
++	h->top_of_kernel_data = top;
++	h->checkpoint_count = LEO_STAGE_JUMP;     /* loader stages 1..5 completed */
++
++	/* Layout: kernel < DT < boot_args < top; L1 table + VM reserve above. */
++	if (!(dt_pa >= args->physBase && dt_end <= ba_pa && ba_end <= top))
++		panic("DT %08x-%08x / boot_args %08x-%08x not below top %08x",
++		      dt_pa, dt_end, ba_pa, ba_end, top);
++	if (top + IOS7LAB_LEO_EARLY_VM_RESERVE > ram_end)
++		panic("top %08x + early VM reserve exceeds RAM end %08x", top, ram_end);
++	/* While the booter runs, its heap (top 24 MB of the plan) holds the
++	 * in-memory device tree: the kernel region must stay below it. */
++	if (top > ram_end - 24 * 1024 * 1024)
++		panic("kernel region top %08x reaches the booter heap", top);
++
++	leo_check_contract(args, h);
++
++	printf("[leo] kernel %08x-%08x DT %08x+%x boot_args %08x top %08x L1 %08x-%08x\n",
++	       args->physBase + 0x1000, args->physBase + 0x1000 + leo_kernel_extent,
++	       dt_pa, args->deviceTreeLength, ba_pa, top, top, top + 0x4000);
++	printf("[leo] handoff at %08x; cmdline \"%s\"\n", (uint32_t)h, args->commandLine);
++	leo_checkpoint(LEO_STAGE_JUMP);
++	return h;
++}
+diff --git a/arch/arm/plat-htchd2/leo_handoff.h b/arch/arm/plat-htchd2/leo_handoff.h
+new file mode 100644
+index 0000000..9b3d555
+--- /dev/null
++++ b/arch/arm/plat-htchd2/leo_handoff.h
+@@ -0,0 +1,99 @@
++/*
++ * RECONSTRUCTED — replace if the original header surfaces.
++ *
++ * The xnu-hd2 publication exports this header (pexpert/pexpert/arm/Makefile)
++ * and pexpert/arm/pe_qsd8250_leo.c consumes it, but the file itself was not
++ * published. Layout and constants are derived from every use in this tree;
++ * values the code merely compares against loader output (magic, property
++ * name, pixel-format code, stage base) are fixed here and must match
++ * tools/leo-loader. See docs/leo-build-notes.md.
++ *
++ * Contract: the cLK-entered Leo loader places one 128-byte handoff record in
++ * the device tree at /chosen/<IOS7LAB_LEO_DT_PROPERTY>, describing the state
++ * it left the machine in when it jumped to the XNU entry point.
++ */
++#ifndef _PEXPERT_ARM_LEO_HANDOFF_H_
++#define _PEXPERT_ARM_LEO_HANDOFF_H_
++
++#include <stdint.h>
++
++#define IOS7LAB_LEO_MAGIC           0x484f454cU  /* 'LEOH' little-endian */
++#define IOS7LAB_LEO_VERSION         1U           /* PE_init_SocSupport_stub: version==1 */
++#define IOS7LAB_LEO_HANDOFF_BYTES   128U         /* static size assert + DT size check */
++#define IOS7LAB_LEO_FLAGS           3U           /* PE_init_SocSupport_stub: flags==3 */
++#define IOS7LAB_LEO_MACHINE         2524U        /* Linux mach-type MACH_TYPE_HTCLEO */
++#define IOS7LAB_LEO_DT_PROPERTY     "ios7lab-leo-handoff"
++
++/*
++ * SCTLR bits that must be clear on XNU entry: MMU (M), D-cache (C),
++ * big-endian exceptions (EE), TEX remap (TRE; locore.s refuses inherited
++ * remapping), access-flag enable (AFE) and Thumb exceptions (TE).
++ */
++#define IOS7LAB_LEO_SCTLR_REJECT    0x72000005U
++
++/* MDP (display processor) register block; locore.s identity-maps this 1 MB
++ * section and the PE reads DMA_P registers at +0x90000..+0x90010. */
++#define IOS7LAB_LEO_MDP_PHYSICAL    0xaa200000U
++#define IOS7LAB_LEO_MDP_MAP_BYTES   0x00100000U
++
++/* Early framebuffer window: the SMI aperture locore.s identity-maps
++ * (3 x 1 MB sections from 0x03800000). The 480x800 RGB565 frame (768000
++ * bytes) must lie wholly inside it. */
++#define IOS7LAB_LEO_EARLY_FB_LOW    0x03800000U
++#define IOS7LAB_LEO_EARLY_FB_HIGH   0x03b00000U
++
++/* Room arm_vm_init consumes after topOfKernelData before the VM is up:
++ * 2 x L1 (32 KB) + identity L2 (<= 1 MB for 1 GB) + managed L2 (1 MB) +
++ * vector page table, rounded up generously. */
++#define IOS7LAB_LEO_EARLY_VM_RESERVE 0x00400000U
++
++/* Pixel-format code for the handoff's pixel_format field ('R565'). */
++#define IOS7LAB_LEO_RGB565          0x35363552U
++
++/* On-screen checkpoint code base: XNU stages 6..10 render as 0x5006..0x500a
++ * (four hex digits), following loader stages 1..5. */
++#define IOS7LAB_LEO_STAGE_BASE      0x5000U
++
++typedef struct ios7lab_leo_handoff {
++	/* identity */
++	uint32_t magic;                 /* IOS7LAB_LEO_MAGIC */
++	uint32_t version;               /* IOS7LAB_LEO_VERSION */
++	uint32_t bytes;                 /* IOS7LAB_LEO_HANDOFF_BYTES */
++	uint32_t flags;                 /* IOS7LAB_LEO_FLAGS */
++	uint32_t machine;               /* r1 from cLK: 2524 */
++	/* CPU state at XNU entry */
++	uint32_t entry_sctlr;
++	uint32_t entry_cpsr;            /* must be SVC, ARM state, A/I/F as set: (cpsr & 0x23f) == 0x13 */
++	/* ATAGs as received from cLK (r2) */
++	uint32_t entry_atags;
++	uint32_t atags_end;
++	/* loader image (also the start of the initrd it was loaded as) */
++	uint32_t loader_start;
++	uint32_t loader_end;
++	uint32_t initrd_start;
++	uint32_t initrd_end;
++	/* memory plan handed to XNU (matches boot_args) */
++	uint32_t memory_base;           /* == boot_args.physBase */
++	uint32_t memory_bytes;          /* == boot_args.memSize */
++	uint32_t top_of_kernel_data;    /* == boot_args.topOfKernelData */
++	uint32_t kernel_extent;         /* bytes of the loaded kernel image */
++	/* display as programmed by the loader */
++	uint32_t mdp_physical;          /* IOS7LAB_LEO_MDP_PHYSICAL */
++	uint32_t dma_config;            /* MDP DMA_P_CONFIG (+0x90000) */
++	uint32_t dma_size;              /* (800 << 16) | 480 */
++	uint32_t dma_address;           /* == boot_args.Video.v_baseAddr */
++	uint32_t dma_stride;            /* 960 */
++	uint32_t dma_xy;                /* 0 */
++	uint32_t width;                 /* 480 */
++	uint32_t height;                /* 800 */
++	uint32_t row_bytes;             /* 960 */
++	uint32_t pixel_format;          /* IOS7LAB_LEO_RGB565 */
++	uint32_t framebuffer_bytes;     /* 768000 */
++	/* loader progress */
++	uint32_t checkpoint_count;      /* loader stages completed: 5 */
++	uint32_t reserved0;             /* must be 0 */
++	uint32_t reserved1;             /* must be 0 */
++	uint32_t reserved2;             /* pad to 128 bytes; must be 0 */
++} ios7lab_leo_handoff;
++
++#endif /* _PEXPERT_ARM_LEO_HANDOFF_H_ */
+diff --git a/arch/arm/plat-htchd2/leo_platform.h b/arch/arm/plat-htchd2/leo_platform.h
+new file mode 100644
+index 0000000..a4cbdb5
+--- /dev/null
++++ b/arch/arm/plat-htchd2/leo_platform.h
+@@ -0,0 +1,94 @@
++/*
++ * HTC HD2 (QSD8250 "Leo") platform layer for booting the xnu-hd2
++ * QSD8250_LEO kernel from cLK.
++ *
++ * Everything the kernel validates is defined by the xnu-hd2 kernel source;
++ * see docs/leo-bootloader-plan.md in xnu-hd2 for the evidence behind each
++ * value. The handoff record itself (leo_handoff.h) is a byte-identical copy of
++ * the kernel's RECONSTRUCTED header.
++ */
++#ifndef _LEO_PLATFORM_H_
++#define _LEO_PLATFORM_H_
++
++#include <stdint.h>
++#include "boot_args.h"
++#include "device_tree.h"
++#include "leo_handoff.h"
++
++/*
++ * cLK (HTC-Leo-Revival-Project/cLK @4a91b0e) hands off Linux-style:
++ * r1 = 2524 (target/htcleo/init.c:18), r2 = TAGS_ADDR 0x11800100
++ * (target/htcleo/rules.mk:17-18). cLK copies the boot.img "kernel" to
++ * KERNEL_ADDR 0x11808000 (rules.mk:19), which is our TEXT_OFFSET.
++ */
++#define LEO_CLK_BASE_ADDR           0x11800000U
++#define LEO_CLK_KERNEL_ADDR         0x11808000U
++#define LEO_ATAG_SCAN_LIMIT         4096U          /* IOS7_LEO_FUNCTIONAL_ATAG_LIMIT */
++
++/* MDP 3.1 register block: cLK target/htcleo/platform.c:22 (MSM_MDP_BASE1),
++ * HtcLeoPkg Include/Library/reg.h:236,250-254, kernel leo_dma_ok(). */
++#define LEO_MDP_BASE                IOS7LAB_LEO_MDP_PHYSICAL      /* 0xaa200000 */
++#define LEO_MDP_DMA_P_CONFIG        (LEO_MDP_BASE + 0x90000U)
++#define LEO_MDP_DMA_P_SIZE          (LEO_MDP_BASE + 0x90004U)
++#define LEO_MDP_DMA_P_IBUF_ADDR     (LEO_MDP_BASE + 0x90008U)
++#define LEO_MDP_DMA_P_IBUF_Y_STRIDE (LEO_MDP_BASE + 0x9000cU)
++#define LEO_MDP_DMA_P_OUT_XY        (LEO_MDP_BASE + 0x90010U)
++#define LEO_MDP_LCDC_EN             (LEO_MDP_BASE + 0xe0000U)
++
++/* What the kernel accepts (xnu pexpert/arm/pe_qsd8250_leo.c leo_dma_ok()):
++ * DMA_PACK_ALIGN (bit 7) = LSB, RGB pack pattern (bits 8-13 = 0x21),
++ * IBUF format (bits 25-26) = RGB565 (hd2k mdp_hw.h:719-756). */
++#define LEO_DMA_CFG_CHECK_MASK      0x06003f80U
++#define LEO_DMA_CFG_CHECK_VALUE     0x02002100U
++#define LEO_DMA_CFG_IBUF_FMT_MASK   0x06000000U
++#define LEO_DMA_CFG_IBUF_RGB565     0x02000000U
++
++/* Panel geometry and the framebuffer the kernel accepts (leo_video_ok()):
++ * RGB565 480x800, stride 960, wholly inside the SMI window locore.s
++ * identity-maps. The base is legacy HD2 Linux MSM_FB_BASE
++ * (hd2_kernel board-htcleo.h:37-38), the start of that window. */
++#define LEO_PANEL_WIDTH             480U
++#define LEO_PANEL_HEIGHT            800U
++#define LEO_FB_ROW_BYTES            960U
++#define LEO_FB_BYTES                768000U
++#define LEO_FB_BASE                 IOS7LAB_LEO_EARLY_FB_LOW      /* 0x03800000 */
++#define LEO_DMA_SIZE_VALUE          ((LEO_PANEL_HEIGHT << 16) | LEO_PANEL_WIDTH)
++
++/* XNU RAM plan for the first boot (docs/leo-bootloader-plan.md section 4):
++ * GenericBooter's existing HD2 physBase, ending at the original loader's
++ * Bravo-DSP-safe EBI1 end (IOS7LeoMemoryPolicy.h SAFE_END 0x2e7c0000)
++ * rounded down to 1 MB. */
++#define LEO_XNU_PHYS_BASE           0x20000000U
++#define LEO_XNU_MEM_SIZE            0x0e700000U
++
++/* Offsets used by start.S to record the real entry SCTLR/CPSR. */
++#define LEO_HANDOFF_OFF_ENTRY_SCTLR 20
++#define LEO_HANDOFF_OFF_ENTRY_CPSR  24
++
++/* Loader checkpoint codes, rendered like the kernel's (IOS7LAB_LEO_STAGE_BASE
++ * | stage). 0 is drawn on the inherited framebuffer; 1..5 on the new one. */
++#define LEO_STAGE_ENTERED           0U
++#define LEO_STAGE_DISPLAY           1U
++#define LEO_STAGE_ATAGS             2U
++#define LEO_STAGE_KERNEL            3U
++#define LEO_STAGE_DEVICETREE        4U
++#define LEO_STAGE_JUMP              5U
++
++typedef struct leo_mdp_state {
++	uint32_t config, size, ibuf_addr, y_stride, out_xy, lcdc_en;
++} leo_mdp_state;
++
++/* Display */
++void leo_display_init(void);                 /* stage 0 marker, transition, stage 1 */
++void leo_checkpoint(unsigned int stage);
++void leo_fb_putc(char c);                    /* console sink (fb.c) */
++void leo_fb_console_init(void);
++
++/* Boot flow hooks */
++void leo_boot_init(uint32_t machine_type, uint32_t atags);         /* stage 2 */
++void leo_note_kernel(uint32_t kernel_extent);                       /* stage 3 */
++void leo_dt_insert_handoff(Node * chosen);                          /* before flatten */
++void leo_fill_boot_args(boot_args * args);                          /* Video, machineType */
++void *leo_handoff_finalize(boot_args * args);                       /* stage 4/5, returns flat-DT handoff */
++
++#endif
+-- 
+2.43.0
+

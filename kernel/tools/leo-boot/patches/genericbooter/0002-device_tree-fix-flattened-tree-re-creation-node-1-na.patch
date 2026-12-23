@@ -1,0 +1,118 @@
+From 68b4875abd99accf8cd065941678e9b0833fb065 Mon Sep 17 00:00:00 2001
+From: "xnu-hd2 bring-up (Claude)" <noreply@anthropic.com>
+Date: Tue, 6 Oct 2026 23:38:13 +0200
+Subject: [PATCH 2/7] device_tree: fix flattened-tree re-creation (node[-1],
+ name ordering)
+
+DT__RecreateFlattenedNode created a node only when it saw a "name"
+property:
+- at level 0 it called DT__AddChild(node[-1], ...), an out-of-bounds read;
+- properties preceding "name" were silently attached to the previous
+  node at that level;
+- depth was unbounded against node[9].
+
+Now the root entry renames the root created by DT__RecreateFlattenedTree;
+a property before "name", a nameless node, duplicate names or depth >= 9
+panic with a message instead of corrupting the tree. FlattenNodes refuses
+property names that do not fit the 32-byte field (was an unbounded
+strcpy).
+---
+ core/device_tree.c | 56 +++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 50 insertions(+), 6 deletions(-)
+
+diff --git a/core/device_tree.c b/core/device_tree.c
+index 4a9a93e..44f1f88 100644
+--- a/core/device_tree.c
++++ b/core/device_tree.c
+@@ -286,6 +286,8 @@ static void *FlattenNodes(Node * node, void *buffer)
+     for (count = 0, prop = node->properties; prop != 0;
+          count++, prop = prop->next) {
+         flatProp = (DeviceTreeNodeProperty *) buffer;
++        if (strlen(prop->name) >= kPropNameLength)
++            panic("device tree property name too long: %s", prop->name);
+         strcpy(flatProp->name, prop->name);
+         flatProp->length = prop->length;
+         buffer += sizeof(DeviceTreeNodeProperty);
+@@ -897,16 +899,48 @@ DTRestartPropertyIteration(DTPropertyIterator iterator)
+ 	return kSuccess;
+ }
+  
+-static Node* node[9];
++#define kDTRecreateMaxDepth 9
++static Node* node[kDTRecreateMaxDepth];
++
++/*
++ * Replace the value of an existing node's "name" property (root rename).
++ * DT__RecreateFlattenedTree creates the root itself, so the root entry's own
++ * "name" must rename it instead of creating a child of node[-1].
++ */
++static void DT__SetNodeName(Node * n, void *value, uint32_t length)
++{
++    Property *prop;
++
++    for (prop = n->properties; prop; prop = prop->next) {
++        if (strcmp(prop->name, "name") == 0) {
++            DTInfo.totalPropertySize -= RoundToLong(prop->length);
++            DTInfo.totalPropertySize += RoundToLong(length);
++            prop->value = value;
++            prop->length = length;
++            return;
++        }
++    }
++    DT__AddProperty(n, "name", length, value);
++}
+ 
+ void
+ DT__RecreateFlattenedNode(DTEntry entry, int level)
+ {
+-    char spaces[10], *cp = spaces;
+     DTPropertyIterator                  propIter;
+     char *name;
+     void *prop;
+     int propSize;
++    int named = 0;
++
++    /*
++     * The flattened input is rebuilt node by node: a node is only created
++     * when its "name" property is seen, so every non-root node must carry
++     * "name" as its FIRST property, or its earlier properties would be
++     * attached to the previous node at this level. Refuse such input instead
++     * of silently producing a corrupted tree.
++     */
++    if (level < 0 || level >= kDTRecreateMaxDepth)
++        panic("device tree deeper than %d levels", kDTRecreateMaxDepth);
+ 
+     if (kSuccess != DTCreatePropertyIterator(entry, &propIter)) {
+         return;
+@@ -914,14 +948,24 @@ DT__RecreateFlattenedNode(DTEntry entry, int level)
+     while( kSuccess == DTIterateProperties( propIter, &name)) {
+         if(  kSuccess != DTGetProperty( entry, name, &prop, &propSize ))
+             continue;
+-        if(level > -1)
+-            if( !strcmp (name, "name" ))
+-                node[level] = DT__AddChild(node[level - 1], prop);
++        if (!strcmp(name, "name")) {
++            if (named)
++                panic("device tree node at level %d has two name properties", level);
++            named = 1;
++            if (level == 0)
++                DT__SetNodeName(node[0], prop, propSize);
+             else
+-                DT__AddProperty(node[level], name, propSize, prop);
++                node[level] = DT__AddChild(node[level - 1], prop);
++        } else {
++            if (level > 0 && !named)
++                panic("device tree property %s precedes name at level %d", name, level);
++            DT__AddProperty(node[level], name, propSize, prop);
++        }
+     }
+     DTDisposePropertyIterator(propIter);
+ 
++    if (level > 0 && !named)
++        panic("device tree node at level %d has no name property", level);
+ }
+ 
+ static void
+-- 
+2.43.0
+

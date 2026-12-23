@@ -1,0 +1,330 @@
+From e1f4e24ddb494367a2eaed658e219d27b1f392a8 Mon Sep 17 00:00:00 2001
+From: "xnu-hd2 bring-up (Claude)" <noreply@anthropic.com>
+Date: Tue, 6 Oct 2026 23:46:15 +0200
+Subject: [PATCH 5/7] htchd2: wire the Leo layer into the boot flow
+
+- main.c: HD2 skips the generic ATAG loop (whose !A||!B condition was
+  always true) and calls leo_boot_init(): machine type 2524 check, bounded
+  ATAG walk, ATAG_CMDLINE as the XNU command line (replaces the hard-coded
+  rd=md0 ... bring-up string), XNU RAM plan, booter heap.
+- bootx.c:
+  - reuse /chosen and /chosen/memory-map instead of adding a second
+    /chosen;
+  - no fake iBoot identity on HD2;
+  - insert the 128-byte handoff before flattening; 16-byte-align the DT;
+  - reserve boot_args BEFORE computing topOfKernelData, so it can never
+    sit on the L1 table XNU builds there; zero that 16 KB table;
+  - fill Video/machineType;
+  - finalize the handoff and check the kernel contract before the jump;
+  - no clearFB(0x02A00000) on HD2.
+- start.S:
+  - no Cortex-A8 ACTLR L2 write on the Scorpion;
+  - clear TRE/AFE/TE/EE;
+  - TLBIALL + BPIALL, dsb before isb;
+  - store the real SCTLR/CPSR into the handoff record;
+  - enter XNU in ARM state with r0 = physical boot_args.
+- genboot.h: _locore_jump_to() takes the handoff pointer (0 elsewhere).
+---
+ arch/arm/common/start.S            | 45 ++++++++++++++++++++++-
+ arch/arm/plat-htchd2/leo_handoff.c |  9 ++---
+ include/genboot.h                  |  3 +-
+ init/bootx.c                       | 58 ++++++++++++++++++++++++++++--
+ init/main.c                        | 21 +++++------
+ 5 files changed, 114 insertions(+), 22 deletions(-)
+
+diff --git a/arch/arm/common/start.S b/arch/arm/common/start.S
+index 6fdef3a..9983cde 100644
+--- a/arch/arm/common/start.S
++++ b/arch/arm/common/start.S
+@@ -74,8 +74,14 @@ EnterARM(locore_jump_to)
+     /* Disable L2 cache */
+     mov     r9, r0
+     mov     r10, r1
++    mov     r11, r2         /* HD2: flattened Leo handoff record, or 0 */
+ 
+-#ifdef CONFIG_PROC_CORTEX_A8
++    /*
++     * Cortex-A8 ACTLR bit 1 is the L2 enable. The HD2 has a Qualcomm Scorpion,
++     * whose ACTLR is different (cLK target/htcleo/htcleo_boot_s.S configures
++     * it before handoff), so leave it alone there.
++     */
++#if defined(CONFIG_PROC_CORTEX_A8) && !defined(CONFIG_BOARD_HTC_HD2)
+     mrc     p15, 0, r0, c1, c0, 1   /* read Auxiliary Control Register */
+     bic     r0, r0, #0x00000002     /* disable L2 cache */
+     mcr     p15, 0, r0, c1, c0, 1   /* store Auxiliary Control Register */
+@@ -109,6 +115,16 @@ EnterARM(locore_jump_to)
+     /* Disable MMU */
+     mrc     p15, 0, r0, c1, c0, 0
+     bic     r0, r0, #1
++#ifdef CONFIG_BOARD_HTC_HD2
++    /*
++     * XNU locore.s builds section descriptors assuming no TEX remap and the
++     * classic access-permission model, and takes exceptions in ARM state,
++     * little-endian: clear TRE (28), AFE (29), TE (30) and EE (25). These
++     * are the bits leo_handoff.h IOS7LAB_LEO_SCTLR_REJECT refuses.
++     */
++    bic     r0, r0, #0x70000000
++    bic     r0, r0, #0x02000000
++#endif
+     mcr     p15, 0, r0, c1, c0, 0
+ 
+     /* Clear prefetch buffer */
+@@ -117,6 +133,32 @@ EnterARM(locore_jump_to)
+     mov     r0, #0
+     mcr     p15, 0, r0, c7, c5, 4
+ 
++#ifdef CONFIG_BOARD_HTC_HD2
++    /* No stale translations or branch predictions across the handoff. */
++    mov     r0, #0
++    mcr     p15, 0, r0, c8, c7, 0   /* TLBIALL */
++    mcr     p15, 0, r0, c7, c5, 6   /* BPIALL */
++    dsb     sy
++    isb     sy
++
++    /*
++     * Record the real entry state in the flattened handoff record
++     * (entry_sctlr at +20, entry_cpsr at +24, leo_platform.h). Caches and
++     * MMU are off, so the stores reach memory before the kernel reads them.
++     */
++    cmp     r11, #0
++    beq     1f
++    mrc     p15, 0, r0, c1, c0, 0
++    str     r0, [r11, #20]
++    mrs     r0, cpsr
++    str     r0, [r11, #24]
++    dsb     sy
++1:
++    /* Point of no return: r0 = physical boot_args, enter in ARM state. */
++    bic     lr, r9, #1
++    mov     r0, r10
++    bx      lr
++#else
+     isb     sy
+     dsb     sy
+ 
+@@ -124,6 +166,7 @@ EnterARM(locore_jump_to)
+     mov     lr, r9
+     mov     r0, r1
+     bx      lr    
++#endif
+ deadloop:
+     b       .
+ 
+diff --git a/arch/arm/plat-htchd2/leo_handoff.c b/arch/arm/plat-htchd2/leo_handoff.c
+index 3296f60..6543888 100644
+--- a/arch/arm/plat-htchd2/leo_handoff.c
++++ b/arch/arm/plat-htchd2/leo_handoff.c
+@@ -43,13 +43,8 @@ _Static_assert(__builtin_offsetof(boot_args, deviceTreeLength) == 52, "deviceTre
+ _Static_assert(__builtin_offsetof(boot_args, commandLine) == 56, "CommandLine");
+ _Static_assert(sizeof(boot_args) == 312, "boot_args size");
+ 
+-/* ATAG codes (Linux arch/arm/include/uapi/asm/setup.h; cLK app/aboot/aboot.c,
+- * target/htcleo/atags.c). */
+-#define ATAG_NONE           0x00000000U
+-#define ATAG_CORE           0x54410001U
+-#define ATAG_MEM            0x54410002U
+-#define ATAG_INITRD2        0x54420005U
+-#define ATAG_CMDLINE        0x54410009U
++/* ATAG_NONE/CORE/MEM/INITRD2/CMDLINE come from include/linux_atags.h
++ * (Linux values). cLK-specific tags: target/htcleo/atags.c, app/aboot/aboot.c. */
+ #define ATAG_CLK_MAGL       0x4c47414dU     /* cLK private "MAGL" tag */
+ #define ATAG_MSM_PARTITION  0x4d534d70U
+ 
+diff --git a/include/genboot.h b/include/genboot.h
+index b8bea06..fe848f4 100644
+--- a/include/genboot.h
++++ b/include/genboot.h
+@@ -76,6 +76,7 @@ extern void start_darwin(void);
+ 
+ /* Kernel start routine */
+ typedef void (*kernel_start) (void *bootArgs, uint32_t ttbr);
+-extern void _locore_jump_to(kernel_start * startRoutine, void *bootArgs);
++extern void _locore_jump_to(kernel_start * startRoutine, void *bootArgs,
++                            void *leoHandoff);
+ 
+ #endif
+diff --git a/init/bootx.c b/init/bootx.c
+index 4284a21..368b15b 100644
+--- a/init/bootx.c
++++ b/init/bootx.c
+@@ -33,6 +33,9 @@
+ 
+ #include "genboot.h"
+ #include "helper.h"
++#ifdef CONFIG_BOARD_HTC_HD2
++#include "../arch/arm/plat-htchd2/leo_platform.h"
++#endif
+ #include <stdio.h>
+ 
+ #define KERNEL_VMADDR       0x80001000
+@@ -267,6 +270,10 @@ int prepare_kernel(void)
+     kernel_entrypoint =
+         vtophys(kernel_entrypoint, KERNEL_VMADDR, kernel_region.base);
+ 
++#ifdef CONFIG_BOARD_HTC_HD2
++    leo_note_kernel(kernelSize);
++#endif
++
+     return true;
+ }
+ 
+@@ -344,9 +351,21 @@ Node *CreateMemoryMapNode(void)
+     Node *memory_map;
+ 
+     /* /chosen/memory-map */
++#ifdef CONFIG_BOARD_HTC_HD2
++    /*
++     * The Leo device tree already has /chosen and /chosen/memory-map
++     * (DeviceTrees Include/Skeleton.dtsi). Adding new ones created a second
++     * /chosen; reuse them (create only if missing).
++     */
++    (void)root;
++    chosen = DT__FindNode("/chosen", true);
++    memory_map = DT__FindNode("/chosen/memory-map", true);
++    gOptions = DT__FindNode("/options", true);
++#else
+     chosen = DT__AddChild(root, "chosen");
+     memory_map = DT__AddChild(chosen, "memory-map");
+     gOptions = DT__AddChild(root, "options");
++#endif
+ 
+     gChosen = chosen;
+ 
+@@ -442,6 +461,8 @@ int prepare_devicetree_stage2(void)
+ #define CreateNode(node, type, string) \
+     CreateDeviceTreeNode(node, type, string, sizeof(string))
+ 
++#ifndef CONFIG_BOARD_HTC_HD2
++
+     CreateNode(gChosen, "firmware-version", "iBoot-1234.56.7");
+ 
+     CreateNode(DT__RootNode(), "platform-name", "Power Macintosh");
+@@ -462,6 +483,9 @@ int prepare_devicetree_stage2(void)
+     CreateDeviceTreeNode(gChosen, "unique-chip-id", &ecid, sizeof(uint64_t));    
+ 
+     CreateDeviceTreeNode(DT__RootNode(), "serial-number", "SOMESRLNMBR", sizeof("SOMESRLNMBR"));
++#else
++    (void)one; (void)chip; (void)ecid;
++#endif
+ 
+     /* Verify we have a ramdisk. */
+     void *ramdiskImage;
+@@ -504,11 +528,16 @@ int prepare_devicetree_stage2(void)
+         }
+     }
+ 
++#ifdef CONFIG_BOARD_HTC_HD2
++    /* 128-byte /chosen/ios7lab-leo-handoff (finalized after flattening). */
++    leo_dt_insert_handoff(gChosen);
++#endif
++
+     /* Flatten the finalized device-tree image. */
+     DT__FlattenDeviceTree(NULL, &deviceTreeLength);
+ 
+-    /* Allocate memory for it. */
+-    deviceTreeP = memory_region_reserve(&kernel_region, deviceTreeLength, 0);
++    /* Allocate memory for it (word fields: keep it aligned). */
++    deviceTreeP = memory_region_reserve(&kernel_region, deviceTreeLength, 16);
+ 
+     /* Flatten. */
+     DT__FlattenDeviceTree((void **)&deviceTreeP, &deviceTreeLength);
+@@ -532,6 +561,22 @@ boot_args *prepare_finalized_boot_args(void)
+ {
+     boot_args *bootArgs;
+ 
++#ifdef CONFIG_BOARD_HTC_HD2
++    /*
++     * boot_args must lie below topOfKernelData: XNU builds its first-level
++     * translation table at topOfKernelData (locore.s) and arm_vm_init()
++     * allocates from there on. Reserve boot_args first, then place the top,
++     * and zero the 16 KB table area (locore writes entries, never zeroes).
++     */
++    leo_fill_boot_args(&gBootArgs);
++    bootArgs =
++        (boot_args *) memory_region_reserve(&kernel_region,
++                                            sizeof(boot_args), 1024);
++    gBootArgs.topOfKernelData = align_up(kernel_region.pos, 0x100000);
++    bzero((void *)gBootArgs.topOfKernelData, 0x4000);
++    printf("gBootArgs.commandLine = [%s]\n", gBootArgs.commandLine);
++    bcopy(&gBootArgs, bootArgs, sizeof(boot_args));
++#else
+     gBootArgs.topOfKernelData = align_up(kernel_region.pos, 0x100000);
+ 
+     printf("gBootArgs.commandLine = [%s]\n", gBootArgs.commandLine);
+@@ -541,6 +586,7 @@ boot_args *prepare_finalized_boot_args(void)
+         (boot_args *) memory_region_reserve(&kernel_region,
+                                             sizeof(boot_args), 1024);
+     bcopy(&gBootArgs, bootArgs, sizeof(boot_args));
++#endif
+ 
+     return bootArgs;
+ }
+@@ -597,11 +643,17 @@ void start_darwin(void)
+          start_routine);
+ 
+ 
++#ifdef CONFIG_BOARD_HTC_HD2
++    /* Patch top/count into the flattened handoff, check the kernel's
++     * contract, record SCTLR/CPSR at the jump (start.S). */
++    _locore_jump_to(start_routine, (void *)args, leo_handoff_finalize(args));
++#else
+     //hack to make logs of xnu visiable
+ 
+     clearFB();
+     /* _locore_jump_to */
+-    _locore_jump_to(start_routine, (void *)args);
++    _locore_jump_to(start_routine, (void *)args, 0);
++#endif
+ 
+     panic("Should never return from here.\n");
+     return;
+diff --git a/init/main.c b/init/main.c
+index 080f923..4fafd19 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -28,6 +28,9 @@
+  */
+ 
+ #include "genboot.h"
++#ifdef CONFIG_BOARD_HTC_HD2
++#include "../arch/arm/plat-htchd2/leo_platform.h"
++#endif
+ #include <stdio.h>
+ 
+ boot_args gBootArgs;
+@@ -132,7 +135,7 @@ corestart_main(uint32_t __unused, uint32_t machine_type, struct atag *atags)
+      * Set up boot_args based on atag data, the rest will be filled out during
+      * initialization.
+      */
+-#if !defined(CONFIG_BOARD_HPTOUCHPAD) || !defined(CONFIG_BOARD_HTC_HD2)
++#if !defined(CONFIG_BOARD_HTC_HD2)
+     struct atag_header *atag_base = (struct atag_header *)atags;
+     uint32_t tag = atag_base->tag;
+ 
+@@ -159,16 +162,14 @@ corestart_main(uint32_t __unused, uint32_t machine_type, struct atag *atags)
+ #endif
+ 
+ #ifdef CONFIG_BOARD_HTC_HD2
+-    /* Artificial RAM base for now. */
+-    gBootArgs.physBase = 0x20000000;
+-    gBootArgs.memSize = 256 * 1024 * 1024;
+-
+-    malloc_init((char *)gBootArgs.physBase + gBootArgs.memSize -
+-                MALLOC_SIZE, MALLOC_SIZE);
++    /*
++     * Machine type check, bounded ATAG walk, command line from
++     * ATAG_CMDLINE (boot.img cmdline), XNU RAM plan and booter heap
++     * (arch/arm/plat-htchd2/leo_handoff.c). Replaces the hard-coded
++     * 256 MB / "rd=md0 -v -s debug=0x16f kprintf=1" bring-up values.
++     */
++    leo_boot_init(machine_type, (uint32_t)atags);
+     is_malloc_inited = 1;
+-
+-    /* Bringup boot-args. */
+-    strncpy(gBootArgs.commandLine, "rd=md0 -v -s debug=0x16f kprintf=1", BOOT_LINE_LENGTH);
+ #endif
+ #ifdef CONFIG_BOARD_HPTOUCHPAD
+     /*
+-- 
+2.43.0
+

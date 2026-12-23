@@ -1,0 +1,7 @@
+# Genuine Sandbox offline relocation boundary
+
+Root-authorized scope: build an offline, fail-closed relocator for the exact preserved Sandbox/AppleMatch donor, not execute or register either policy. Python standard library; no production-source, rootfs or SD changes. Preserve genuine bytecode, hooks and extension code. Six metadata functions and one actual metaclass-global import are resolved by exact provider symbol names from an explicitly pinned kernel symbol image. No arbitrary address overrides.
+
+Inputs: immutable original donor bytes, explicit locally approved kernel-symbol SHA256, page-aligned distinct load bases and a trusted exact-site policy. Default policy is packaged and digest-pinned. Output: immutable rebased memory images, segment protections, kmod start/stop, and an exhaustive relocation report. No output exists on any rejection. BSS/COMMON are zeroed from section semantics; segment and section VA fields are rebased explicitly. All local relocation records and expected words must match, all import slots/populated hooks/initializers must have relocation coverage, and every target must resolve.
+
+This checks byte relocation, not ABI semantics, live credentials, policy registration, profile enforcement or Photos. A later native loader must allocate actual addresses, copy finalized images, set protections, synchronize instruction caches and call genuine lifecycle entry points only after the real source provider is ready. All 105 hook contracts and native rejection behavior remain runtime acceptance gates.

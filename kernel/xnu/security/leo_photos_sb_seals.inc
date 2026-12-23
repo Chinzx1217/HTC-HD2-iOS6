@@ -1,0 +1,18 @@
+/* Paths correspond in order to leo_photos_sb_dependencies.inc. */
+{"/System/Library/AccessibilityBundles/SBAXServer.bundle/SBAXServer",0,0,0,0,0},
+{"/System/Library/SpringBoardPlugins/ChatKit.servicebundle/ChatKit",0,0,0,0,0},
+{"/System/Library/SpringBoardPlugins/EKCalendar.servicebundle/EKCalendar",0,0,0,0,0},
+{"/System/Library/SpringBoardPlugins/IncomingCall.servicebundle/IncomingCall",0,0,0,0,0},
+{"/System/Library/SpringBoardPlugins/WiFiPicker.servicebundle/WiFiPicker",0,0,0,0,0},
+{"/System/Library/BulletinBoardPlugins/CalendarProvider.bundle/CalendarProvider",0,0,0,0,0},
+{"/System/Library/BulletinBoardPlugins/GameKitDataProvider.bundle/GameKitDataProvider",0,0,0,0,0},
+{"/System/Library/BulletinBoardPlugins/MPDataProvider.bundle/MPDataProvider",0,0,0,0,0},
+{"/System/Library/BulletinBoardPlugins/MailDataProvider.bundle/MailDataProvider",0,0,0,0,0},
+{"/System/Library/BulletinBoardPlugins/PassesBulletinBoardPlugin.bundle/PassesBulletinBoardPlugin",0,0,0,0,0},
+{"/System/Library/BulletinBoardPlugins/PhotoLibraryDataProvider.bundle/PhotoLibraryDataProvider",0,0,0,0,0},
+{"/System/Library/BulletinBoardPlugins/PushDataProviderFactory.bundle/PushDataProviderFactory",0,0,0,0,0},
+{"/System/Library/WeeAppPlugins/SocialWeeApp.bundle/SocialWeeApp",0,0,0,0,0},
+{"/System/Library/WeeAppPlugins/StocksWeeApp.bundle/StocksWeeApp",0,0,0,0,0},
+{"/System/Library/WeeAppPlugins/WeatherNotifications.bundle/WeatherNotifications",0,0,0,0,0},
+{"/System/Library/PrivateFrameworks/FaceCoreLight.framework/fcl-fc-3.dat",0,0,0,0,0},
+{"/System/Library/PrivateFrameworks/FaceCoreLight.framework/fcl-fc-1.dat",0,0,0,0,0}

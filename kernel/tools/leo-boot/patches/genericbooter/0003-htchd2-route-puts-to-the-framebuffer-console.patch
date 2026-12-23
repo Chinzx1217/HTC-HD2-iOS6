@@ -1,0 +1,38 @@
+From 2b3dc58e71afebd5e706e1e66d0d9296ab672ef6 Mon Sep 17 00:00:00 2001
+From: "xnu-hd2 bring-up (Claude)" <noreply@anthropic.com>
+Date: Tue, 6 Oct 2026 23:38:39 +0200
+Subject: [PATCH 3/7] htchd2: route puts() to the framebuffer console
+
+puts() passed each char as a pointer to uart_putchar(), which wrote bytes
+to MSM_UART1_PHYS+0 (UART_MR1, a mode register, not the TX FIFO). Use the
+same framebuffer sink as printf().
+---
+ arch/arm/plat-htchd2/debug.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/plat-htchd2/debug.c b/arch/arm/plat-htchd2/debug.c
+index f80281f..b5f4946 100644
+--- a/arch/arm/plat-htchd2/debug.c
++++ b/arch/arm/plat-htchd2/debug.c
+@@ -112,11 +112,16 @@ void __assert_func(const char *file, int line, const char *method,
+  */
+ int puts(const char* fmt)
+ {
++    /*
++     * Same sink as printf (putc_wrapper). The previous body passed each char
++     * as a pointer to uart_putchar(), which then wrote bytes to UART_MR1
++     * (a mode register, not the TX FIFO) at MSM_UART1_PHYS.
++     */
+     while(*fmt != '\0') {
+-        uart_putchar(*fmt);
++        Msm_console_putchar(*fmt);
+         fmt++;
+     }
+-    uart_putchar('\n');
++    Msm_console_putchar('\n');
+     return 0;
+ }
+ 
+-- 
+2.43.0
+

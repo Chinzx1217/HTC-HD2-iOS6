@@ -1,0 +1,52 @@
+{
+  "MobileSlideShow": {
+    "image_sha256": "0c6c9da5a070d81bb0555358e576073bdc32877f8498d60d05a73e0e0cabda08",
+    "cdhash": "c642faeba1cd4565d8a305358f936747d0281682",
+    "identifier": "com.apple.mobileslideshow",
+    "entitlements_sha1": "8b61fe84f9b6e3783551ccbc22648e63a12c6cd3",
+    "entitlements_length": 1230,
+    "allowed_uids": [
+      501
+    ]
+  },
+  "assetsd": {
+    "image_sha256": "a7cfa3634b1ad05059132d2495cc38daa3842cea9c727d91aa5814e189034f09",
+    "cdhash": "605360fa837e46cbd7f9c277ab980a744855e507",
+    "identifier": "com.apple.assetsd",
+    "entitlements_sha1": "6f0a738d8431f7161093afd7a05abe272891ef5d",
+    "entitlements_length": 619,
+    "allowed_uids": [
+      501
+    ]
+  },
+  "tccd": {
+    "image_sha256": "b6003fb5f4735089233ff92f9f5ca5ebcb1bcaf05f9a336e69607f92df79c432",
+    "cdhash": "93eef8e60de19b6e19c9385dae2504a67eb867fb",
+    "identifier": "com.apple.tccd",
+    "entitlements_sha1": null,
+    "entitlements_length": null,
+    "allowed_uids": [
+      501
+    ]
+  },
+  "assistivetouchd": {
+    "image_sha256": "3da8e39e1c5ff606efe30b8f9d10e24aab8a3a0c8c5e50640152f2f51bfb1727",
+    "cdhash": "6fe1b476409feffcb7ea7b73d9102c266513a9dc",
+    "identifier": "com.apple.assistivetouchd",
+    "entitlements_sha1": "1692c65d0e522ec449fcef1883ded3f151bb8131",
+    "entitlements_length": 474,
+    "allowed_uids": [
+      501
+    ]
+  },
+  "SpringBoard": {
+    "image_sha256": "33f201d19a81114c5de5a10435482588058cfff8c082b997f64a5008f266b7e6",
+    "cdhash": "107e67c0e2e81f6d5b65665172d5733b9570656c",
+    "identifier": "com.apple.springboard",
+    "entitlements_sha1": "5613a310324e7820b076e3d576c1378456fb7816",
+    "entitlements_length": 3908,
+    "allowed_uids": [
+      501
+    ]
+  }
+}

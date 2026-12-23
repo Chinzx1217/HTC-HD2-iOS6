@@ -1,0 +1,13 @@
+{
+  "source_commit": "4b009293fcc29848c8a39ff9a5a3440a59f363a2",
+  "archive": "ios6-run23-cpu-about-20261015.tar.xz",
+  "bytes": 653066016,
+  "sha256": "ab917ba8bc5580e4ed2f4e98406aef397699085ccf33ab8fc92602a04fdf8716",
+  "verified_payload_files": 9,
+  "archive_matches_folder": true,
+  "manifest_matches_payload": true,
+  "rootfs_unchanged": true,
+  "phone_test_pending": true,
+  "physical_sd_written": false,
+  "uploaded": false
+}

@@ -1,0 +1,23 @@
+#import "Preferences.h"
+
+/* Specifier property keys of a network row */
+#define HD2KeyNetwork  @"hd2Network"   /* NSNumber: index into the controller's table */
+#define HD2KeySecure   @"hd2Secure"    /* NSNumber BOOL */
+#define HD2KeyBars     @"hd2Bars"      /* NSNumber 0..3 */
+#define HD2KeyMark     @"hd2Mark"      /* NSNumber: HD2MarkNone / Joining / Joined */
+#define HD2KeyHeader   @"hd2Header"    /* on the "Choose a Network..." group */
+enum { HD2MarkNone = 0, HD2MarkJoining = 1, HD2MarkJoined = 2 };
+
+#define HD2HeaderSpinnerTag 0x48443257
+
+/* Apple's own iOS 6 Wi-Fi artwork, loaded from the AirPortSettings bundle
+ * that is still on the root filesystem (nil if a file is missing). */
+UIImage *HD2WiFiImage(NSString *name);
+
+/* A network row: check mark / spinner on the left, lock + signal on the right. */
+@interface HD2WiFiNetworkCell : PSTableCell
+@end
+
+/* "Choose a Network..." group header with the scanning spinner. */
+UIView *HD2WiFiNetworksHeader(NSString *title, float width);
+float HD2WiFiNetworksHeaderHeight(void);

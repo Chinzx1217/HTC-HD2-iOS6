@@ -1,0 +1,16 @@
+{
+  "controller_sha256": "22d35563aed168b10971890c128efb4c87978f757fb6078638410962db4c8230",
+  "actual_sources": [
+    "IOS6LeoWiFiController.cpp",
+    "leo_wifi_config.c",
+    "fat_locator.c"
+  ],
+  "isolated_cases": 28,
+  "payload": "tiny explicit TEST fixture through VFS; never private firmware",
+  "sanitizers": [
+    "address",
+    "undefined"
+  ],
+  "rf_exercised": false,
+  "device_accessed": false
+}

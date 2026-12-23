@@ -1,0 +1,44 @@
+{
+  "geometry": [
+    {
+      "path": "/workspace/HD2/private-reference/analysis/ios6-run38-wallpaper-20261017/ROOTFS.COMBINED-v3.HFS",
+      "file_bytes": 1782611968,
+      "HFS_total_bytes": 1782611968,
+      "HFS_free_bytes": 153526272,
+      "block_size": 8192
+    },
+    {
+      "path": "/workspace/HD2/private-reference/analysis/ios6-run39-storage-20261017/ROOTFS.large.HFS",
+      "file_bytes": 3221225472,
+      "HFS_total_bytes": 3221225472,
+      "HFS_free_bytes": 1592139776,
+      "block_size": 8192
+    }
+  ],
+  "identical_code_forks": {
+    "/Applications/MobileSlideShow.app/MobileSlideShow": {
+      "size": 406464,
+      "sha256": "0c6c9da5a070d81bb0555358e576073bdc32877f8498d60d05a73e0e0cabda08"
+    },
+    "/System/Library/Frameworks/AssetsLibrary.framework/Support/assetsd": {
+      "size": 113488,
+      "sha256": "a7cfa3634b1ad05059132d2495cc38daa3842cea9c727d91aa5814e189034f09"
+    },
+    "/System/Library/PrivateFrameworks/TCC.framework/tccd": {
+      "size": 37728,
+      "sha256": "b6003fb5f4735089233ff92f9f5ca5ebcb1bcaf05f9a336e69607f92df79c432"
+    },
+    "/System/Library/CoreServices/SpringBoard.app/SpringBoard": {
+      "size": 2765344,
+      "sha256": "92a545e0e9b19509092e57ab847f2f0a5b5c123385a73c100036671d64ca5368"
+    },
+    "/usr/libexec/backboardd": {
+      "size": 333120,
+      "sha256": "2fcfac52e4bcd37977e01f401bacca4b46ff97eb0ddb588ee669f73501ab89f1"
+    },
+    "/System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7": {
+      "size": 240625750,
+      "sha256": "cc36596bcf20337bb88058ea6b55edd599108e40a72f2144ccc0c599ec8dd4b8"
+    }
+  }
+}

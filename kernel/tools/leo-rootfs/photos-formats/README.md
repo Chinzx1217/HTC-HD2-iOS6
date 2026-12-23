@@ -1,0 +1,5 @@
+The original PhotoLibraryServices format initializer first asks MobileCheckpoint for ImageSpecifications. Its native fallback reads /System/Library/Lockdown/Checkpoint.xml. RUN38 lacks that generated file and disables checkpointd; the initializer then leaves its format table null and dereferences it in assetsd.
+
+This bounded tool authenticates the complete original /System/Library/CoreServices/Checkpoint.xml and copies only its unchanged ImageSpecifications array into a minimal fallback plist. It imports no unrelated hardware capability, permission, signature, service response or database record. The original binary, source plist and previous rootfs must remain intact. Refuse an existing target; install only in a separate verified rootfs and record its inverse (remove only this new file).
+
+Verification: set LEO_CHECKPOINT_SOURCE to the preserved source and run unittest discovery in this directory. These tests prove exact data provenance and rejection, not native Photos functionality. A real assetsd/database/Photos and wallpaper test remains required.

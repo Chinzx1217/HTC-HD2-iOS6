@@ -1,0 +1,110 @@
+{
+  "source_log_sha256": "2780a3dc8f368846c882681733346e67eb6f724ccf278ad96f3f2bb61b739844",
+  "boot_kernel_matches_run21": true,
+  "cpu_override": false,
+  "ppp_real_color_test_passed": true,
+  "frame_sample_count": 11,
+  "backend_ms": {
+    "min": 135.864258,
+    "median": 142.333984,
+    "max": 185.699463
+  },
+  "samples": [
+    {
+      "transaction": 8,
+      "begin": 131258123229980,
+      "backend_begin": 131258123229980,
+      "end": 131258308929443,
+      "backend_ms": 185.699463
+    },
+    {
+      "transaction": 11,
+      "begin": 131264182556152,
+      "backend_begin": 131264182556152,
+      "end": 131264343780517,
+      "backend_ms": 161.224365
+    },
+    {
+      "transaction": 14,
+      "begin": 131270945648193,
+      "backend_begin": 131270946319580,
+      "end": 131271095825195,
+      "backend_ms": 149.505615
+    },
+    {
+      "transaction": 28,
+      "begin": 131276086029052,
+      "backend_begin": 131276086029052,
+      "end": 131276238555908,
+      "backend_ms": 152.526856
+    },
+    {
+      "transaction": 56,
+      "begin": 131281157867431,
+      "backend_begin": 131281157867431,
+      "end": 131281293975830,
+      "backend_ms": 136.108399
+    },
+    {
+      "transaction": 86,
+      "begin": 131286265228271,
+      "backend_begin": 131286265258789,
+      "end": 131286401611328,
+      "backend_ms": 136.352539
+    },
+    {
+      "transaction": 1,
+      "begin": 131313052459716,
+      "backend_begin": 131313052459716,
+      "end": 131313199859619,
+      "backend_ms": 147.399903
+    },
+    {
+      "transaction": 2,
+      "begin": 131313267425537,
+      "backend_begin": 131313267425537,
+      "end": 131313409759521,
+      "backend_ms": 142.333984
+    },
+    {
+      "transaction": 3,
+      "begin": 131313411499023,
+      "backend_begin": 131313411499023,
+      "end": 131313549774169,
+      "backend_ms": 138.275146
+    },
+    {
+      "transaction": 4,
+      "begin": 131313551666259,
+      "backend_begin": 131313551666259,
+      "end": 131313689636230,
+      "backend_ms": 137.969971
+    },
+    {
+      "transaction": 15,
+      "begin": 131318679046630,
+      "backend_begin": 131318679046630,
+      "end": 131318814910888,
+      "backend_ms": 135.864258
+    }
+  ],
+  "scope": "complete noninterleaved successful swapmeta lines only; end-backendBegin measures entire presentation backend, not PPP alone or UI FPS; ARM rtclock numer=denom=1",
+  "scanout_observer": {
+    "attempts": 610,
+    "done": 610,
+    "failures": 0,
+    "sample_elapsed_seconds": 354.748687744
+  },
+  "sd_observer": {
+    "requests": 38621,
+    "sectors": 254850,
+    "busy_ms": 97122,
+    "requested_clock_hz": 25000000
+  },
+  "power_evidence": "only startup/on requests present; ordinary console quota reached; absence of off event is not proof that native off was never requested",
+  "user_hardware_report": {
+    "about": "working/resolved",
+    "home_and_power_input": "working",
+    "physical_screen_off_wake": "not working"
+  }
+}
