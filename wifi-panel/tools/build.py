@@ -203,7 +203,7 @@ def build(name, sources, includes, flat, own_selectors=None, resources=(), extra
         per_lib.setdefault(exports[s], set()).add(s)
     per_lib.setdefault(LIBS[0], set()).add('dyld_stub_binder')
     unsigned = out / 'HD2WiFiSettings.unsigned'
-    link = [LD, '-arch', 'armv7', '-dylib', '-ios_version_min', '6.0', '-headerpad', '0x1000',
+    link = [LD, '-arch', 'armv7', '-dylib', '-ios_version_min', '6.0', '-headerpad', '0x80',
             '-install_name', INSTALL, '-current_version', '1.0.0', '-compatibility_version', '1.0.0']
     if flat:
         link += ['-undefined', 'dynamic_lookup', make_stub(stubs, LIBS[0], {'dyld_stub_binder'}, log)]
@@ -260,7 +260,7 @@ def panel(flat, backend):
                src / 'hd2wifi.c', src / ('hd2wifi_transport_%s.c' % backend)]
     own = json.loads((src / 'own-selectors.json').read_text())
     return build('panel' if backend == 'stub' else 'panel-' + backend, sources, [src], flat, own_selectors=own, resources=[src / 'Info.plist'],
-                 extra_flags=['-isysroot', SDK_HEADERS, '-Wno-deprecated-declarations', '-Wno-unused-parameter',
+                 extra_flags=['-Oz', '-isysroot', SDK_HEADERS, '-Wno-deprecated-declarations', '-Wno-unused-parameter',
                               '-Wno-nullability-completeness', '-Wno-objc-root-class'], min_methods=10)
 
 

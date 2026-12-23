@@ -27,6 +27,7 @@
 #include "leo_touch_bus_clear.h"
 #include "IOS7LeoTouchWire.h"
 #include "IOS7LeoTouchQueue.h"
+#include "leo_touch_tap.h"
 #include "IOS6LeoButtons.h"
 #include "IOS6LeoButtonWire.h"
 #include "IOS6LeoBacklightProtocol.h"
@@ -37,6 +38,7 @@ extern "C" {
 #include <mach/mach_time.h>
 #include <mach/vm_param.h>
 extern "C" void ios6leo_boot_logo_tick(void);
+extern "C" int ios6leo_display_is_dark(void);
 extern "C" volatile unsigned int leo_boot_keys_busy; /* matrix shared with the boot-key interrupt sampler */
 extern "C" int ios6leo_boot_verbose_toggle(void); /* pe_qsd8250_leo.c: logo/verbose while booting */
 extern int proc_selfpid(void);
@@ -72,7 +74,9 @@ static uint32_t leoTouchStats[8];
  * out[2] valid reports        out[3] down events   out[4] move events
  * out[5] up events            out[6] ticks taken on the fast 8 ms cadence
  * out[7] bits 23:0 longest poll() in microseconds, bit 24 fast sampling
- *        enabled, bit 25 finger down now */
+ *        enabled, bit 25 finger down now, bits 31:26 taps kept still although the
+ *        finger moved more than 10 points (leo_touch_tap, stops at 63) */
+static LeoTouchTap leoTouchTap;
 extern "C" void ios6leo_touch_stats(uint32_t out[8])
 {
  if(!out)return;
@@ -123,6 +127,7 @@ class IOS7LeoHIDTouchClient;
 /* Matching class name is the original userspace IOServiceMatching contract. */
 class IOHIDEventService : public IOService {
  OSDeclareDefaultStructors(IOHIDEventService)
+ friend class IOS6LeoAccelService; /* borrows the touch bus lock (IOS6LeoAccel.h) */
  IOMemoryDescriptor *device[LEO_TOUCH_REGIONS],*queueMemory;
  IOMemoryMap *mapping[LEO_TOUCH_REGIONS];
  volatile uint8_t *registers[LEO_TOUCH_REGIONS];
@@ -165,6 +170,7 @@ public:
  IOReturn mapQueue(UInt32,IOOptionBits *,IOMemoryDescriptor **);
  void notePublished(void);
  int setHardwareBacklight(uint32_t);
+ int setHardwareLed(unsigned);
  int readHardwareGauge(uint8_t *,uint8_t *);
 };
 class IOS7LeoHIDTouchClient : public IOUserClient {
@@ -215,6 +221,16 @@ int IOHIDEventService::readHardwareGauge(uint8_t *status,uint8_t *raw)
  if(r==LEO_TOUCH_OK){*status=sbyte;memcpy(raw,bytes,10);}
  IOLockUnlock(lock);return r;
 }
+int IOHIDEventService::setHardwareLed(unsigned mode)
+{
+ if(buttons)return LEO_TOUCH_ARGUMENT;
+ IOLockLock(lock);int r=leo_touch_led_write(&state,mode);IOLockUnlock(lock);return r;
+}
+extern "C" int ios6leo_hardware_led(unsigned mode)
+{return leoAuxBusOwner?leoAuxBusOwner->setHardwareLed(mode):LEO_TOUCH_NOT_READY;}
+/* Key presses and touches since the boot (IOS6LeoAlerts.cpp). */
+static volatile unsigned leoInputCount;
+extern "C" unsigned ios6leo_input_count(void){return leoInputCount;}
 extern "C" int ios6leo_hardware_backlight(uint32_t level)
 {return leoAuxBusOwner?leoAuxBusOwner->setHardwareBacklight(level):LEO_TOUCH_NOT_READY;}
 extern "C" int ios6leo_hardware_gauge(uint8_t *status,uint8_t *raw)
@@ -382,6 +398,10 @@ void IOHIDEventService::tick(OSObject *owner,IOTimerEventSource *source)
  IOReturn result=kIOReturnSuccess;bool armed=false;
  if(service){
   if(leoTouchFast<0){int fast=0;(void)PE_parse_boot_argn("leo_touch_fast",&fast,sizeof(fast));leoTouchFast=fast?1:0;}
+  if(leoTouchFast && !service->previousDown && !service->pending && ios6leo_display_is_dark()){
+   /* screen off: nobody can use a touch, leave the bus and the processor alone */
+   leoTouchFastDeadline=0;(void)source->setTimeoutMS(60);return;
+  }
   uint64_t begin=mach_absolute_time();
   service->poll();
   uint64_t now=mach_absolute_time(),ns=0;
@@ -391,12 +411,15 @@ void IOHIDEventService::tick(OSObject *owner,IOTimerEventSource *source)
   leoTouchStats[0]=service->state.polls;leoTouchStats[1]=service->state.reads;leoTouchStats[2]=service->state.packets;
   leoTouchStats[3]=service->downEvents;leoTouchStats[4]=service->moveEvents;leoTouchStats[5]=service->upEvents;
   uint32_t longest=leoTouchStats[7]&0xffffffU;if(us>longest)longest=us;
-  leoTouchStats[7]=longest|(leoTouchFast?1U<<24:0U)|(down?1U<<25:0U);
+  leoTouchStats[7]=longest|(leoTouchFast?1U<<24:0U)|(down?1U<<25:0U)|((leoTouchTap.saved>63U?63U:leoTouchTap.saved)<<26);
   if(leoTouchFast && down){
-   uint64_t interval=0;(nanoseconds_to_absolutetime)(8000000ULL,&interval);
+   uint64_t interval=0;(nanoseconds_to_absolutetime)(10000000ULL,&interval);
+   /* UIKit takes no speed from two points 8 ms or less apart (_centroidMovedTo:atTime:
+    * compares with 0.008), so stay safely above that. */
+   uint64_t least=0;(nanoseconds_to_absolutetime)(9000000ULL,&least);
    uint64_t next=leoTouchFastDeadline+interval;
    /* Keep the cadence unless it was lost (first fast tick, or a late one). */
-   if(!leoTouchFastDeadline || next<=now || next>now+interval)next=now+interval;
+   if(!leoTouchFastDeadline || next<now+least || next>now+interval)next=now+interval;
    leoTouchFastDeadline=next;
    AbsoluteTime when;bcopy(&next,&when,sizeof(when));
    result=source->wakeAtTime(when);armed=true;++leoTouchStats[6];
@@ -408,6 +431,7 @@ void IOHIDEventService::tick(OSObject *owner,IOTimerEventSource *source)
 void IOHIDEventService::commitPacket(void)
 {
  bool down=(pendingPacket.finger.options&0x20000U)!=0;
+ if(down&&!previousDown)++leoInputCount;
  leo_touch_inc(&enqueued);if(down)leo_touch_inc(previousDown?&moveEvents:&downEvents);else leo_touch_inc(&upEvents);
  if(eventLogs<32U){
   ++eventLogs;
@@ -418,6 +442,14 @@ void IOHIDEventService::commitPacket(void)
  previousDown=down;lastPacket=pendingPacket;lastValid=true;pending=false;
  publishSnapshot();
 }
+/* The green call key works as the iPhone's ringer switch: each press flips the
+ * level. It starts at ring after a boot. leo_green_mute=0 turns the key off. */
+static uint32_t leoRingerOn=1;
+/* The back key is not a HID event (iOS 6 drops that usage). The library inside
+ * the active app (back-key/src/leoback.c) hears it as an interest message.
+ * leo_back_key is read in bsd/kern/kern_exec.c; off means no message either. */
+extern "C" int leo_back_key;
+#define LEO_BACK_MESSAGE iokit_vendor_specific_msg(0x1eb)
 void IOHIDEventService::pollButtons(void)
 {
  /* Bounded pending off retry; never under the GPIO/HID queue lock. */
@@ -431,25 +463,33 @@ void IOHIDEventService::pollButtons(void)
  if(opened)while(leo_button_peek(&buttonFIFO,&packet)){
   if(!queue->enqueue(&packet,sizeof(packet)))break;
   buttonLast=packet;buttonLastValid=true;leoLastPhysicalButtonUsage=packet.usage;if(packet.usage==0x30U){if(packet.down)++leoPowerQueueDown;else ++leoPowerQueueUp;}leo_button_pop(&buttonFIFO);
-  if(eventLogs<64U){++eventLogs;IOLog("IOS6LEO BUTTONS delivered page=12 usage=%x down=%u time=%llu sender=%llu\n",
-   (unsigned)packet.usage,(unsigned)packet.down,packet.timeStamp,packet.sender);}
+  if(eventLogs<64U){++eventLogs;IOLog("IOS6LEO BUTTONS delivered page=%u usage=%x down=%u time=%llu sender=%llu\n",
+   (unsigned)packet.page,(unsigned)packet.usage,(unsigned)packet.down,packet.timeStamp,packet.sender);}
  }
- /* Worst case four changes in one scan; saturated FIFO retains every entry. */
- if(buttonFIFO.count>28U){IOLockUnlock(lock);return;}
- uint32_t mask=buttonState.stable,oldPower=mask&2U;
+ /* Worst case five changes in one scan; saturated FIFO retains every entry. */
+ if(buttonFIFO.count>27U){IOLockUnlock(lock);return;}
+ uint32_t mask=buttonState.stable,oldPower=mask&2U,oldGreen=mask&32U,oldBack=mask&64U,oldKeys=mask;bool backPressed=false;
  uint64_t sampledNs=nowNanoseconds(this);
  ios6leo_boot_logo_tick();
  leo_boot_keys_busy=1;OSMemoryBarrier();
  int leoPolled=leo_buttons_poll(&buttonState,sampledNs,&mask);
  OSMemoryBarrier();leo_boot_keys_busy=0;
  if(leoPolled){
+  if(mask&~oldKeys)++leoInputCount;
   if(opened && ((mask&2U)!=oldPower)){powerEdge=(mask&2U)?1U:2U;powerTime=sampledNs;}
   buttonSampleAbsolute=mach_absolute_time();
-  if(opened)(void)leo_button_capture(&buttonFIFO,mask,buttonSampleAbsolute,getRegistryEntryID());
+  backPressed=(mask&64U) && !oldBack && leo_back_key==1;
+  if(opened)(void)leo_button_capture(&buttonFIFO,mask&15U,buttonSampleAbsolute,getRegistryEntryID());
+  if(opened && (mask&32U) && !oldGreen){
+   static int greenMute=-1;
+   if(greenMute<0){int v=1;(void)PE_parse_boot_argn("leo_green_mute",&v,sizeof(v));greenMute=v?1:0;}
+   if(greenMute && leo_button_ringer(&buttonFIFO,leoRingerOn^1U,buttonSampleAbsolute,getRegistryEntryID()))leoRingerOn^=1U;
+  }
   if(packetLogs<8U){++packetLogs;IOLog("IOS6LEO BUTTONS GPIO raw=%x stable=%x open=%u private-pending=%u\n",buttonState.rawMatrix,mask,(unsigned)opened,buttonFIFO.count);}
  }else if(transferLogs<4U){++transferLogs;IOLog("IOS6LEO BUTTONS invalid/ambiguous sample; state retained errors=%u\n",buttonState.errors);}
  IOLockUnlock(lock);
  if(powerEdge)ios6leo_physical_power_key(powerEdge==1U,powerTime);
+ if(backPressed)messageClients(LEO_BACK_MESSAGE,0,0);
 }
 void IOHIDEventService::poll(void)
 {
@@ -483,6 +523,18 @@ void IOHIDEventService::poll(void)
  }
  if(!opened){previousDown=false;IOLockUnlock(lock);return;}
  if(!report.down && !previousDown){IOLockUnlock(lock);return;}
+ static int tapLimit=-1;
+ if(tapLimit<0){uint32_t v=0;(void)PE_parse_boot_argn("leo_touch_tap",&v,sizeof(v));tapLimit=(int)leo_tap_limit(v);}
+ if(tapLimit)leo_tap_filter(&leoTouchTap,(uint32_t)tapLimit,report.down,previousDown?1U:0U,nowNanoseconds(this),&report.x,&report.y);
+ if(leoTouchFast>0){
+  /* The controller repeats a point while a finger leaves. Two repeated points make
+   * the speed 0 and a swipe stops dead, so a repeat counts only when the finger
+   * really rests (80 ms). */
+  static uint32_t lastX,lastY;static uint64_t lastTime;
+  uint64_t at=mach_absolute_time(),age=0;(absolutetime_to_nanoseconds)(at-lastTime,&age);
+  if(report.down && previousDown && report.x==lastX && report.y==lastY && age<80000000ULL){IOLockUnlock(lock);return;}
+  lastX=report.x;lastY=report.y;lastTime=at;
+ }
  if(!leo_touch_make_hid_packet(report.x,report.y,report.down,previousDown,
   mach_absolute_time(),getRegistryEntryID(),&pendingPacket)){IOLockUnlock(lock);return;}
 #if LEO_TOUCH_DELIVER
@@ -551,7 +603,8 @@ IOReturn IOHIDEventService::method(uint32_t selector,IOExternalMethodArguments *
   IOLockLock(lock);bool available=buttonLastValid;LeoButtonPacket reply=buttonLast;
   if(queryUsage){
    uint32_t bit=queryUsage==0x40U?1U:queryUsage==0x30U?2U:queryUsage==0xe9U?4U:8U;
-   available=buttonState.ready && buttonSampleAbsolute && leo_button_packet(queryUsage,(buttonState.stable&bit)?1U:0U,
+   uint32_t level=queryUsage==LEO_RINGER_USAGE?leoRingerOn:(buttonState.stable&bit)?1U:0U;
+   available=buttonState.ready && buttonSampleAbsolute && leo_button_packet(queryUsage,level,
      buttonSampleAbsolute,getRegistryEntryID(),&reply);
    static unsigned queryLogs;if(queryLogs<8U){++queryLogs;IOLog("IOS6LEO BUTTONS copyEvent real-state usage=%x down=%u available=%u\n",queryUsage,reply.down,(unsigned)available);}
   }
@@ -634,6 +687,7 @@ IOReturn IOHIDEventService::newUserClient(task_t task,void *security,UInt32 type
  if(!client->start(this)){client->detach(this);client->release();return kIOReturnExclusiveAccess;}
  *handler=client;return kIOReturnSuccess;
 }
+#include "IOS6LeoAccel.h"
 void ios7leo_register_hid_touch(IOService *platform)
 {
  for(unsigned mode=0;mode<2;mode++){
@@ -646,6 +700,7 @@ void ios7leo_register_hid_touch(IOService *platform)
   }else if(attached)service->detach(platform);
   service->release();
  }
+ ios6leo_register_accel(platform); /* Only with leo_accel=1. */
 }
 
 #endif

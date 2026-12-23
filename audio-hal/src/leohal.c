@@ -51,7 +51,8 @@ extern kern_return_t IOConnectCallScalarMethod(mach_port_t connect, uint32_t sel
 
 #define FCC(a,b,c,d) ((uint32_t)(a)<<24|(uint32_t)(b)<<16|(uint32_t)(c)<<8|(uint32_t)(d))
 enum { RATE = 44100, PERIOD = 16384 /* zero time stamp period = 'fsiz', as BTAudio */, IO_FRAMES_MAX = 8192,
-       LEAD = 2048 /* frames kept ahead of the DSP feed: two DSP buffers */ };
+       LEAD = 4096, LEAD_MAX = 8192 /* frames (93, 186 ms) kept ahead of the DSP feed, which queues 93 ms more;
+                                     * the longer one after the FIFO ran empty inside a sound */ };
 enum { E_WHO = FCC('w','h','o','?'), E_SIZE = FCC('!','s','i','z'), E_OBJ = FCC('!','o','b','j'), E_UNOP = FCC('u','n','o','p'),
        E_WHAT = FCC('w','h','a','t') };
 
@@ -70,11 +71,28 @@ static struct {
 	volatile uint32_t *shm;
 	uint8_t *ring;
 	uint32_t writePos, starts, dropped;
+	uint32_t quiet, parked;         /* frames of silence in a row; 1 = DSP stopped because of it */
 	int primed, tried;
+	int64_t expect;                 /* sample time that follows the last write */
+	uint64_t lastWrite;
+	uint32_t lead, ringFrames;
+	int early;                      /* the DSP is being opened: the sound waits in the ring from frame 0 on */
+	double steer;                   /* clock correction in use */
 	float volume[8];                /* by element: 0 master, 1 headphones, 4 speaker */
 	uint32_t mute[8];               /* the same; [7] is 'dmut', the whole device */
 	uint32_t jack;
 } g;
+
+/* ---- counters: words the kernel's "astat" prints ---- */
+static uint32_t cleared;
+static void count(uint32_t which, uint32_t n)
+{
+	g.shm[LEO_AUDIO_SHM_CLIENT + which] += n;
+}
+static void count_max(uint32_t which, uint32_t v)
+{
+	if (v > g.shm[LEO_AUDIO_SHM_CLIENT + which]) g.shm[LEO_AUDIO_SHM_CLIENT + which] = v;
+}
 
 /* ---- kernel engine ---- */
 static void engine_connect(void)
@@ -93,13 +111,14 @@ static void engine_connect(void)
 	vm_address_t address = 0;
 	vm_size_t size = 0;
 	if (IOConnectCallScalarMethod(connect, LEO_AUDIO_CALL_OPEN, &in, 1, out, &count) || count != 4 ||
-	    out[1] != LEO_AUDIO_RING_FRAMES ||
+	    out[1] < 16384 || (out[1] & (out[1] - 1)) ||
 	    IOConnectMapMemory(connect, 0, mach_task_self(), &address, &size, 1 /* kIOMapAnywhere */) ||
-	    size < LEO_AUDIO_SHM_BYTES || ((volatile uint32_t *)address)[LEO_AUDIO_SHM_MAGIC] != LEO_AUDIO_SHM_MAGIC_VALUE) {
+	    size < LEO_AUDIO_SHM_HEADER_BYTES + out[1] * 4 || ((volatile uint32_t *)address)[LEO_AUDIO_SHM_MAGIC] != LEO_AUDIO_SHM_MAGIC_VALUE) {
 		IOServiceClose(connect);
 		return;
 	}
 	g.connect = connect;
+	g.ringFrames = (uint32_t)out[1];
 	g.ring = (uint8_t *)address + LEO_AUDIO_SHM_HEADER_BYTES;
 	g.shm = (volatile uint32_t *)address;
 }
@@ -128,36 +147,123 @@ static void engine_clock(uint32_t *done, uint64_t *host, uint32_t *fed)
 		if (!(seq & 1) && seq == h[LEO_AUDIO_SHM_SEQ]) return;
 	}
 }
-static void engine_write(const uint8_t *pcm, uint32_t frames)
+static void ring_copy(const uint8_t *pcm, uint32_t frames)
 {
-	volatile uint32_t *h = g.shm;
-	if (!h) return;
-	if (h[LEO_AUDIO_SHM_STATE] != LEO_AUDIO_STATE_RUNNING) { g.primed = 0; return; }
-	uint32_t done, fed, starts = h[LEO_AUDIO_SHM_STARTS];
-	uint64_t host;
-	engine_clock(&done, &host, &fed);
-	int32_t ahead = (int32_t)(g.writePos - fed);
-	if (!g.primed || starts != g.starts || ahead <= 0) {
-		/* (re)start of the FIFO, or it ran empty: LEAD frames of silence first,
-		 * so the DSP feed always finds whole periods */
-		uint32_t at = fed & (LEO_AUDIO_RING_FRAMES - 1), gap = LEAD + (uint32_t)LEO_AUDIO_RING_FRAMES / 16;
-		for (uint32_t i = 0; i < gap; i++) {
-			memset(g.ring + at * 4, 0, 4);
-			at = (at + 1) & (LEO_AUDIO_RING_FRAMES - 1);
-		}
-		g.writePos = fed + LEAD;
-		g.starts = starts;
-		g.primed = 1;
-		g.latched = 0;
-		ahead = LEAD;
-	}
-	if ((uint32_t)ahead + frames > LEO_AUDIO_RING_FRAMES - 2048) { g.dropped++; return; }   /* ring full: drop, never block */
-	uint32_t at = g.writePos & (LEO_AUDIO_RING_FRAMES - 1), first = LEO_AUDIO_RING_FRAMES - at;
+	uint32_t at = g.writePos & (g.ringFrames - 1), first = g.ringFrames - at;
 	if (first > frames) first = frames;
 	memcpy(g.ring + at * 4, pcm, first * 4);
 	memcpy(g.ring, pcm + first * 4, (frames - first) * 4);
 	g.writePos += frames;
-	h[LEO_AUDIO_SHM_WRITE_END] = g.writePos;
+	g.shm[LEO_AUDIO_SHM_WRITE_END] = g.writePos;
+}
+static void ring_silence(uint32_t from, uint32_t frames)
+{
+	uint32_t at = from & (g.ringFrames - 1), first = g.ringFrames - at;
+	if (first > frames) first = frames;
+	memset(g.ring + at * 4, 0, first * 4);
+	memset(g.ring, 0, (frames - first) * 4);
+}
+/* The ring is a FIFO, but its clock is the host's sample time: when the host
+ * skips time (its IO thread was late), the same length of silence goes in, so
+ * the distance to the DSP stays what it was and the skips cannot add up. */
+static void engine_write(const uint8_t *pcm, uint32_t frames, const void *time)
+{
+	volatile uint32_t *h = g.shm;
+	if (!h) return;
+	/* LEO: the host keeps its IO running long after the last sound. After three
+	 * seconds of silence the DSP stream is closed; the next sound opens it. */
+	const uint32_t *word = (const uint32_t *)pcm;
+	uint32_t n = 0;
+	while (n < frames && !word[n]) n++;
+	if (h[LEO_AUDIO_SHM_CLEAR] != cleared) {
+		cleared = h[LEO_AUDIO_SHM_CLEAR];
+		for (int i = 0; i < LEO_AUDIO_C_COUNT; i++) if (i != LEO_AUDIO_C_LEAD) h[LEO_AUDIO_SHM_CLIENT + i] = 0;
+		h[LEO_AUDIO_SHM_CLIENT + LEO_AUDIO_C_MIN_AHEAD] = g.ringFrames;
+		g.lastWrite = 0;
+	}
+	if (n < frames) {
+		if (g.primed && g.quiet && g.quiet < RATE) count(LEO_AUDIO_C_HOLES, 1);
+		g.quiet = 0;
+		if (g.parked) { g.parked = 0; engine_call(LEO_AUDIO_CALL_START, 0, 0); }
+	} else if (g.parked) return;
+	else if ((g.quiet += frames) > 3 * RATE) { g.parked = 1; g.primed = 0; g.lead = LEAD; engine_call(LEO_AUDIO_CALL_STOP, 0, 0); return; }
+	uint32_t state = h[LEO_AUDIO_SHM_STATE], starts = h[LEO_AUDIO_SHM_STARTS];
+	if (state != LEO_AUDIO_STATE_RUNNING) {
+		/* Opening the DSP takes longer than many system sounds last: keep the
+		 * sound from its first frame; the new run starts reading at frame 0. */
+		g.primed = 0;
+		if (state != LEO_AUDIO_STATE_STARTING) { g.early = 0; return; }
+		if (!g.early || starts != g.starts) {
+			if (n == frames) { g.early = 0; h[LEO_AUDIO_SHM_WRITE_END] = 0; return; }   /* the new run must not start with the old one's frames */
+			g.early = 1;
+			g.starts = starts;
+			ring_silence(0, 1024);
+			g.writePos = 1024;
+		}
+		if (g.writePos + frames <= g.ringFrames - 2048) ring_copy(pcm, frames);
+		return;
+	}
+	uint32_t done, fed;
+	uint64_t host;
+	engine_clock(&done, &host, &fed);
+	int32_t ahead = (int32_t)(g.writePos - fed);
+	int64_t sample = g.expect, jump = 0;
+	if (time && (((const uint32_t *)time)[14] & 1)) {     /* AudioTimeStamp: mFlags, kAudioTimeStampSampleTimeValid */
+		double s;
+		memcpy(&s, time, 8);
+		sample = (int64_t)s;
+	}
+	if (g.primed) {
+		uint64_t now = mach_absolute_time();
+		if (g.lastWrite) count_max(LEO_AUDIO_C_LATE_MAX, (uint32_t)((double)(now - g.lastWrite) / g.ticksPerFrame * (1e6 / RATE)));
+		g.lastWrite = now;
+		jump = sample - g.expect;
+		if (jump > 0) { count(LEO_AUDIO_C_JUMPS, 1); count(LEO_AUDIO_C_JUMPED, (uint32_t)jump); }
+		if (jump < 0) { count(LEO_AUDIO_C_BACK, 1); jump = 0; }
+		if (starts == g.starts) {
+			uint32_t low = ahead < 0 ? 0 : (uint32_t)ahead;
+			if (low < h[LEO_AUDIO_SHM_CLIENT + LEO_AUDIO_C_MIN_AHEAD]) h[LEO_AUDIO_SHM_CLIENT + LEO_AUDIO_C_MIN_AHEAD] = low;
+			if (ahead <= 0) g.lead = LEAD_MAX;
+		}
+	} else {
+		g.lastWrite = 0;
+		if (g.early && starts == g.starts + 1 && ahead > 0) {
+			g.starts = starts;
+			g.primed = 1;
+			g.latched = 0;
+			count(LEO_AUDIO_C_PRIMES, 1);
+			h[LEO_AUDIO_SHM_CLIENT + LEO_AUDIO_C_EARLY] = g.writePos;
+		}
+	}
+	g.early = 0;
+	/* More than needed is waiting (a slow start, or gaps before): silence is left out until it is not. */
+	if (g.primed && g.quiet > 2 * frames && ahead > (int32_t)(g.lead + frames)) { g.expect = sample + frames; return; }
+	g.expect = sample + frames;
+	count(LEO_AUDIO_C_CYCLES, 1);
+	h[LEO_AUDIO_SHM_CLIENT + LEO_AUDIO_C_FRAMES] = frames;
+	h[LEO_AUDIO_SHM_CLIENT + LEO_AUDIO_C_SAMPLE] = (uint32_t)sample;
+	count_max(LEO_AUDIO_C_FRAMES_MAX, frames);
+	if (!g.primed || starts != g.starts || ahead <= 0) {
+		/* (re)start of the FIFO, or it ran empty: LEAD frames of silence first,
+		 * so the DSP feed always finds whole periods */
+		ring_silence(fed, g.lead + g.ringFrames / 16);
+		g.writePos = fed + g.lead;
+		g.starts = starts;
+		g.primed = 1;
+		g.latched = 0;
+		ahead = (int32_t)g.lead;
+		jump = 0;
+		count(LEO_AUDIO_C_PRIMES, 1);
+		h[LEO_AUDIO_SHM_CLIENT + LEO_AUDIO_C_LEAD] = g.lead;
+	}
+	if (jump > 0) {
+		int64_t room = g.ringFrames - 2048 - (int64_t)frames - ahead;
+		if (jump > room) jump = room;
+		if (jump > 0) { ring_silence(g.writePos, (uint32_t)jump); g.writePos += (uint32_t)jump; ahead += (int32_t)jump; }
+	}
+	count_max(LEO_AUDIO_C_MAX_AHEAD, (uint32_t)ahead + frames);
+	if ((uint32_t)ahead + frames > g.ringFrames - 2048) { g.dropped++; count(LEO_AUDIO_C_DROPPED, 1); return; }   /* ring full: drop, never block */
+	ring_copy(pcm, frames);
 }
 
 /* ---- software clock ---- */
@@ -177,7 +283,8 @@ static void clock_start(void)
 }
 /* LEO: steer the software clock toward the DSP's own frame clock so the FIFO
  * neither fills nor drains (BTAudio does the same job in
- * CalculateAudioConsumptionRate). At most +-0.2 %. */
+ * CalculateAudioConsumptionRate). At most +-0.5 %; with two crystals it stays
+ * near zero, and "astat" shows it. */
 static double clock_period_ticks(void)
 {
 	double scale = 1.0;
@@ -187,10 +294,17 @@ static double clock_period_ticks(void)
 		engine_clock(&done, &host, &fed);
 		double kernel = (double)done + (double)(int64_t)(g.zeroHost - host) / g.ticksPerFrame;
 		double offset = g.zeroSample - kernel;
-		if (!g.latched || offset - g.offset0 > 4096.0 || offset - g.offset0 < -4096.0) { g.offset0 = offset; g.latched = 1; }
-		double correction = (offset - g.offset0) / PERIOD * 0.125;
-		if (correction > 0.002) correction = 0.002;
-		if (correction < -0.002) correction = -0.002;
+		if (!g.latched || offset - g.offset0 > 4096.0 || offset - g.offset0 < -4096.0) { g.offset0 = offset; g.latched = 1; count(LEO_AUDIO_C_LATCHES, 1); }
+		double correction = (offset - g.offset0) / PERIOD * 0.03125;
+		if (correction > 0.005) correction = 0.005;
+		if (correction < -0.005) correction = -0.005;
+		/* slow and in steps of 50 ppm per period, because the music's pitch follows it: the reading has the jitter of the kernel's polling in it */
+		if (correction > g.steer + 0.00005) correction = g.steer + 0.00005;
+		if (correction < g.steer - 0.00005) correction = g.steer - 0.00005;
+		g.steer = correction;
+		int32_t ppm = (int32_t)(correction * 1e6);
+		g.shm[LEO_AUDIO_SHM_CLIENT + LEO_AUDIO_C_PPM] = (uint32_t)ppm;
+		count_max(LEO_AUDIO_C_PPM_MAX, (uint32_t)(ppm < 0 ? -ppm : ppm));
 		scale += correction;            /* software clock ahead: longer period */
 	}
 	return g.ticksPerFrame * PERIOD * scale;
@@ -206,7 +320,8 @@ extern uint32_t _dyld_image_count(void);
 extern const char *_dyld_get_image_name(uint32_t);
 extern intptr_t _dyld_get_image_vmaddr_slide(uint32_t);
 extern void _dyld_register_func_for_add_image(void (*)(const void *, intptr_t));
-enum { VA_SYSCTL = 0x2295a0 /* lazy pointer */, VA_HWMODEL = 0x227912 /* the string */ };
+enum { VA_SYSCTL = 0x2295a0 /* lazy pointer */, VA_HWMODEL = 0x227912 /* the string */,
+       VA_SETSIZE = 0x22a3d8 /* vtable slot of VirtualAudio_Device::Do_SetIOBufferFrameSize */, VA_SETSIZE_FN = 0x57a75 };
 static uint32_t va_slide;
 static int model_sysctl(const char *name, void *old, size_t *length, void *new, size_t newLength)
 {
@@ -248,6 +363,14 @@ static int lt_print(char *out, size_t size, const char *format, va_list list)
 	return r;
 }
 #endif
+/* LEO: CoreAudio works in buffers of 1024 frames (23 ms) while the screen is on.
+ * Its IO thread is often later than that on this CPU, and each time it then
+ * leaves out about 100 ms of the sound. With 4096 frames (93 ms, what iOS itself
+ * uses with the screen off) it has time to be late. */
+static void set_buffer_size(void *device, uint32_t frames)
+{
+	((void (*)(void *, uint32_t))(uintptr_t)(va_slide + VA_SETSIZE_FN))(device, frames < 4096 ? 4096 : frames);
+}
 static void image_added(const void *mh, intptr_t slide)
 {
 	uint32_t i = 0, n = _dyld_image_count();
@@ -257,6 +380,8 @@ static void image_added(const void *mh, intptr_t slide)
 	if (strcmp((const char *)(slide + VA_HWMODEL), "hw.model")) return;   /* another version: leave it alone */
 	va_slide = (uint32_t)slide;
 	*(uint32_t *)(slide + VA_SYSCTL) = (uint32_t)(uintptr_t)model_sysctl;
+	uint32_t *slot = (uint32_t *)(slide + VA_SETSIZE);
+	if (*slot == va_slide + VA_SETSIZE_FN) *slot = (uint32_t)(uintptr_t)set_buffer_size;
 #ifdef LEO_LOCKTRACE
 	*(uint32_t *)(slide + 0x2295bc) = (uint32_t)(uintptr_t)lt_print;
 	lt_put("\nVA loaded\n", 11);
@@ -283,6 +408,7 @@ OSStatus PhysicalDevicePlugIn_Initialize(Host *host)
 {
 	if (!host) return E_WHAT;
 	g.host = host;
+	g.lead = LEAD;
 	g.volume[0] = g.volume[1] = g.volume[4] = 1.0f;
 #ifdef LEO_LOCKTRACE
 	vm_address_t at = 0x28000000;
@@ -464,6 +590,7 @@ OSStatus PhysicalDevicePlugIn_ObjectSetPropertyData(uint32_t object, const Addre
 		if (word && !g.running) {
 			engine_connect();
 			g.primed = 0;
+			g.quiet = g.parked = 0;
 			clock_start();
 			g.running = 1;
 			engine_gain();
@@ -539,7 +666,7 @@ OSStatus PhysicalDevicePlugIn_ReadFromStream(uint32_t device, uint32_t stream, u
 OSStatus PhysicalDevicePlugIn_WriteToStream(uint32_t device, uint32_t stream, uint32_t frames, const void *time,
 	double a, double b, void *buffer)
 {
-	(void)device; (void)stream; (void)time; (void)a; (void)b;
-	if (g.running && buffer && frames && frames <= IO_FRAMES_MAX) engine_write(buffer, frames);
+	(void)device; (void)stream; (void)a; (void)b;
+	if (g.running && buffer && frames && frames <= IO_FRAMES_MAX) engine_write(buffer, frames, time);
 	return 0;
 }

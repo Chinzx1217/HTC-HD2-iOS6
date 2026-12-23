@@ -686,6 +686,13 @@ issetugid(proc_t p, __unused struct issetugid_args *uap, int32_t *retval)
 	 */
 
 	*retval = (p->p_flag & P_SUGID) ? 1 : 0;
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+	{
+		extern int leo_back_owns(pid_t pid);	/* kern_exec.c, leo_back_key=1 only */
+		if (*retval && leo_back_owns(p->p_pid))
+			*retval = 0;
+	}
+#endif
 	return (0);
 }
 

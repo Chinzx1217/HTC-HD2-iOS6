@@ -527,6 +527,10 @@ proc_exit(proc_t p)
 			printf("PROC exit pid=%d comm=%s status=%x signal=%d\n", pid, p->p_comm,
 			       (unsigned)exitval, WIFSIGNALED(exitval) ? WTERMSIG(exitval) : 0);
 	}
+	{
+		extern void leo_back_exit(pid_t pid, int status);
+		leo_back_exit(pid, exitval);
+	}
 #endif
 #if BOARD_CONFIG_ARMPBA8
     ios7lab_preferences_lifecycle_note(lab_preferences_proc_exit_target, pid,

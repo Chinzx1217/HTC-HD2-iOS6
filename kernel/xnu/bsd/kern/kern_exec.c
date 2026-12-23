@@ -244,7 +244,198 @@ static int exec_extract_strings(struct image_params *imgp);
 static int exec_add_apple_strings(struct image_params *imgp);
 static int exec_handle_sugid(struct image_params *imgp);
 static int sugid_scripts = 0;
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+/*
+ * leo_back_key=1 (default 0): the back key works inside apps. Programs under
+ * /Applications (and the user's own apps) start with leo-back.dylib named in
+ * DYLD_INSERT_LIBRARIES. Apps must never depend on it: without the file nothing
+ * is added, and if apps die right after such a start it stays off until the
+ * next boot. Photos and the other programs under code pinning are left alone.
+ */
+#include <sys/wait.h>
+extern int leo_photos_runtime_candidate(vnode_t vp);
+#define LEO_BACK_FILE "/usr/lib/leo-back.dylib"
+#define LEO_BACK_VAR "DYLD_INSERT_LIBRARIES="
+#define LEO_BACK_SLOTS 8
+int leo_back_key = -1;
+static struct { pid_t pid; long started; } leo_back_run[LEO_BACK_SLOTS];
+static unsigned leo_back_next, leo_back_deaths;
+
+static int
+leo_back_wanted(struct image_params *imgp)
+{
+	const char *path = imgp->ip_strings, *s;
+	vnode_t vp = NULLVP;
+
+	if (leo_back_key < 0) {
+		int on = 0;
+		(void)PE_parse_boot_argn("leo_back_key", &on, sizeof(on));
+		leo_back_key = on == 1;
+	}
+	if (leo_back_key != 1 || (imgp->ip_flags & (IMGPF_INTERPRET | IMGPF_IS_64BIT)))
+		return 0;
+	if (strncmp(path, "/Applications/", 14) && strncmp(path, "/var/mobile/Applications/", 25) &&
+	    strncmp(path, "/private/var/mobile/Applications/", 33))
+		return 0;
+	/* never setuid or setgid programs, nor the helpers and daemons that live in /Applications */
+	if (imgp->ip_origvattr->va_mode & (VSUID | VSGID))
+		return 0;
+	if (path[1] == 'A') {
+		size_t n = 0;
+
+		for (s = path + 14; s[n] && s[n] != '/'; n++)
+			;
+		/* only /Applications/NAME.app/NAME */
+		if (n < 5 || strncmp(s + n - 4, ".app/", 5) || strncmp(s + n + 1, s, n - 4) || s[n + 1 + n - 4] ||
+		    !strncmp(s, "kbd.app/", 8) || !strncmp(s, "quicklookd.app/", 15))
+			return 0;
+	}
+	if (leo_photos_runtime_candidate(imgp->ip_vp) || imgp->ip_argspace < 1024 || imgp->ip_strspace < 1024)
+		return 0;
+	for (s = imgp->ip_endargv; s < imgp->ip_strendp; s += strlen(s) + 1)
+		if (!strncmp(s, "DYLD_", 5))
+			return 0;
+	if (vnode_lookup(LEO_BACK_FILE, 0, &vp, imgp->ip_vfs_context))
+		return 0;
+	vnode_put(vp);
+	return 1;
+}
+
+static void
+leo_back_started(pid_t pid)
+{
+	struct timeval now;
+	unsigned i = leo_back_next++ % LEO_BACK_SLOTS;
+
+	microuptime(&now);
+	leo_back_run[i].started = now.tv_sec;
+	leo_back_run[i].pid = pid;
+}
+
+/* For issetugid(): did the kernel start this program with the library? */
+int leo_back_owns(pid_t pid);
+int
+leo_back_owns(pid_t pid)
+{
+	unsigned i;
+
+	if (leo_back_key == 1)
+		for (i = 0; i < LEO_BACK_SLOTS; i++)
+			if (leo_back_run[i].pid == pid)
+				return 1;
+	return 0;
+}
+
+/* Every exec forgets what the same pid ran before. */
+static void
+leo_back_forget(pid_t pid)
+{
+	unsigned i;
+
+	for (i = 0; i < LEO_BACK_SLOTS; i++)
+		if (leo_back_run[i].pid == pid)
+			leo_back_run[i].pid = 0;
+}
+
+/* From proc_exit(). One early death is enough while no app has lived with the
+ * library yet; afterwards two, so that one bad app does not switch it off. */
+void leo_back_exit(pid_t pid, int status);
+void
+leo_back_exit(pid_t pid, int status)
+{
+	struct timeval now;
+	unsigned i, mine = LEO_BACK_SLOTS, lived = 0;
+	int sig = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+	long age;
+
+	if (leo_back_key != 1)
+		return;
+	microuptime(&now);
+	for (i = 0; i < LEO_BACK_SLOTS; i++) {
+		if (!leo_back_run[i].pid)
+			continue;
+		if (leo_back_run[i].pid == pid)
+			mine = i;
+		else if (now.tv_sec - leo_back_run[i].started > 20)
+			lived = 1;
+	}
+	if (mine == LEO_BACK_SLOTS)
+		return;
+	leo_back_run[mine].pid = 0;
+	age = now.tv_sec - leo_back_run[mine].started;
+	if (sig == SIGKILL ? age > 5 : (age > 20 || (sig != SIGSEGV && sig != SIGBUS && sig != SIGILL &&
+	    sig != SIGTRAP && sig != SIGABRT && sig != SIGSYS)))
+		return;
+	if (++leo_back_deaths >= (lived ? 2U : 1U))
+		leo_back_key = 0;
+	printf("leo-back: pid %d died after %ld s, signal %d; library %s\n", pid, age, sig, leo_back_key ? "stays on" : "off until the next boot");
+}
+#endif
 SYSCTL_INT (_kern, OID_AUTO, sugid_scripts, CTLFLAG_RW | CTLFLAG_LOCKED, &sugid_scripts, 0, "");
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+/*
+ * kern.leosave: settings that survive a restart (tools/leo-wifi-dhcp/save.c).
+ * SpringBoard waits until the settings are back, 8 seconds at most.
+ */
+extern int ios6leo_save_io(unsigned op, uint32_t sector, uint8_t *bytes, uint32_t *sectors);
+static volatile int leo_save_restored;
+static volatile uint32_t leo_save_starts;
+struct leo_save_request { uint32_t op, sector; uint8_t data[512]; };
+struct leo_save_answer { int32_t result; uint32_t sectors, starts; uint8_t data[512]; };
+static int
+sysctl_leosave(__unused struct sysctl_oid *oidp, __unused void *arg1, __unused int arg2, struct sysctl_req *req)
+{
+	struct leo_save_request *in;
+	struct leo_save_answer *out;
+	int error;
+
+	if (req->newptr == USER_ADDR_NULL || req->newlen != sizeof(*in) || req->oldlen < sizeof(*out))
+		return (EINVAL);
+	if (!kauth_cred_issuser(kauth_cred_get()))
+		return (EPERM);
+	MALLOC(in, struct leo_save_request *, sizeof(*in), M_TEMP, M_WAITOK);
+	MALLOC(out, struct leo_save_answer *, sizeof(*out), M_TEMP, M_WAITOK);
+	if (in == NULL || out == NULL) {
+		error = ENOMEM;
+		goto done;
+	}
+	error = SYSCTL_IN(req, in, sizeof(*in));
+	if (error)
+		goto done;
+	bzero(out, sizeof(*out));
+	if (in->op == 3) {
+		leo_save_restored = 1;
+		wakeup((void *)(uintptr_t)&leo_save_restored);
+	} else {
+		if (in->op == 2)
+			bcopy(in->data, out->data, sizeof(out->data));
+		out->result = ios6leo_save_io(in->op, in->sector, out->data, &out->sectors);
+	}
+	out->starts = leo_save_starts;
+	error = SYSCTL_OUT(req, out, sizeof(*out));
+done:
+	if (in)
+		FREE(in, M_TEMP);
+	if (out)
+		FREE(out, M_TEMP);
+	return (error);
+}
+SYSCTL_PROC(_kern, OID_AUTO, leosave, CTLTYPE_OPAQUE | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, sysctl_leosave, "S", "");
+static void
+leo_save_gate(proc_t p, proc_t parent)
+{
+	int i;
+
+	if (strncmp(p->p_comm, "SpringBoard", sizeof("SpringBoard")))
+		return;
+	OSIncrementAtomic((volatile SInt32 *)&leo_save_starts);
+	if (parent->p_pid == 1)		/* never hold launchd itself */
+		return;
+	for (i = 0; i < 80 && !leo_save_restored; i++)
+		(void)tsleep((void *)(uintptr_t)&leo_save_restored, PWAIT, "leosave", hz / 10);
+	printf("leo-save: SpringBoard waited %d00 ms, settings %s\n", i, leo_save_restored ? "ready" : "NOT ready");
+}
+#endif
 static kern_return_t create_unix_stack(vm_map_t map, load_result_t* load_result, proc_t p);
 static int copyoutptr(user_addr_t ua, user_addr_t ptr, int ptr_size);
 static void exec_resettextvp(proc_t, struct image_params *);
@@ -2055,6 +2246,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
 	if (OSIncrementAtomic(&ios6leo_proc_lines) < 160)
 		printf("PROC spawn pid=%d parent=%d(%s) comm=%s error=%d\n",
 		       p->p_pid, ap->p_pid, ap->p_comm, p->p_comm, error);
+	if (error == 0)
+		leo_save_gate(p, ap);
 #endif
 #if BOARD_CONFIG_ARMPBA8
 	if (ios7lab_preferences_spawn)
@@ -3096,6 +3289,18 @@ exec_extract_strings(struct image_params *imgp)
 		imgp->ip_argspace -= new_ptr_size; /* to hold envv[] entry */
 		imgp->ip_envc++;
 	}
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+	leo_back_forget(vfs_context_proc(imgp->ip_vfs_context)->p_pid);
+	if (leo_back_wanted(imgp)) {
+		static const char leo_back_env[] = LEO_BACK_VAR LEO_BACK_FILE;
+		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(leo_back_env), UIO_SYSSPACE, TRUE);
+		if (error)
+			goto bad;
+		imgp->ip_argspace -= new_ptr_size;
+		imgp->ip_envc++;
+		leo_back_started(vfs_context_proc(imgp->ip_vfs_context)->p_pid);
+	}
+#endif
 
 	/* Save space for envv[] NULL terminator */
 	if (imgp->ip_argspace < new_ptr_size) {

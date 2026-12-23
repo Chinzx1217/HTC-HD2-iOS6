@@ -22,7 +22,7 @@ class IOS7LeoBacklight : public IOService {
     LeoPowerObservation powerObservation;
     IOLock *hardwareLock;
     uint32_t appliedLevel,requestedLevel;bool appliedKnown,requestedKnown,displayOn;
-    bool physicalPressed,physicalPressOn,physicalBlank;uint64_t physicalPressNs;unsigned physicalRetries;
+    bool physicalPressed,physicalPressOn,physicalBlank;uint64_t physicalPressNs;unsigned physicalRetries,blankTicks;
     /* RUN34 (Claude): a failed nonzero level (e.g. the boot request before the
      * microP bus owner is ready) is retried from the button tick instead of
      * leaving the loader brightness until the next wake. */
@@ -32,6 +32,7 @@ public:
     virtual IOReturn setProperties(OSObject *properties);
     IOReturn setDisplayPower(uint32_t state);
     void observe(LeoPowerObservation *out);
+    int dark(void) const {return appliedKnown && appliedLevel==0;}
     void physicalPowerKey(uint32_t down,uint64_t now);
     void retryPhysicalBlank();
     virtual void free(void);
@@ -45,7 +46,7 @@ bool IOS7LeoBacklight::init(OSDictionary *properties)
     bzero(&powerObservation,sizeof(powerObservation));
     notes = 0;appliedLevel=requestedLevel=0;appliedKnown=requestedKnown=false;displayOn=true;hardwareLock=IOLockAlloc();
     physicalPressed=physicalPressOn=physicalBlank=false;physicalPressNs=0;physicalRetries=0;
-    levelRetries=levelRetryTicks=0;
+    levelRetries=levelRetryTicks=blankTicks=0;
     return hardwareLock && IOService::init(properties);
 }
 
@@ -186,6 +187,14 @@ void IOS7LeoBacklight::retryPhysicalBlank()
             else{appliedLevel=0;appliedKnown=true;physicalRetries=0;}
         }else physicalRetries=0;
     }
+    /* The key blanked the panel but iOS never turned the display off: after 5 s
+     * iOS wins, otherwise every later request to light the screen is ignored. */
+    if(physicalBlank && displayOn && requestedKnown && requestedLevel){
+        if(++blankTicks>=250U){blankTicks=0;physicalBlank=false;physicalRetries=0;appliedKnown=false;}
+    }else blankTicks=0;
+    if(displayOn && !physicalBlank && requestedKnown && requestedLevel &&
+       (!appliedKnown || appliedLevel!=requestedLevel) && !levelRetries)
+        levelRetries=1U; /* never give up on a screen that should be lit */
     if(levelRetries){
         /* Only while the native intent is still a lit panel not yet applied. */
         if(displayOn && !physicalBlank && requestedKnown && requestedLevel &&
@@ -221,6 +230,9 @@ extern "C" void ios6leo_backlight_observe(LeoPowerObservation *out)
     out->available=0;
     if(leoBacklightController)leoBacklightController->observe(out);
 }
+/* 1 = the screen is really off. Lock-free hint for the pollers (Wi-Fi, touch). */
+extern "C" int ios6leo_display_is_dark(void)
+{return leoBacklightController?leoBacklightController->dark():0;}
 extern "C" IOReturn ios6leo_display_power(uint32_t state)
 {return leoBacklightController?leoBacklightController->setDisplayPower(state):kIOReturnNotReady;}
 

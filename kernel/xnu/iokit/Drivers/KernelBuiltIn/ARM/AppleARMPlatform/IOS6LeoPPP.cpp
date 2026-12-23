@@ -32,7 +32,7 @@ static bool allocate_dma(IOBufferMemoryDescriptor **memory,uint8_t **va,uint32_t
  if(!m){IOLog("IOS6LEO PPP DMA allocation failed bytes=%u uncached=%u\n",size,uncached?1:0);return false;}
  IOByteCount length=0;uint64_t physical=m->getPhysicalSegment(0,&length,kIOMemoryMapperNone);
  uint8_t *address=(uint8_t *)m->getBytesNoCopy();
- if(!address||!length||length>size||physical<0x20000000ULL||physical>0x2e700000ULL-size||(physical&4095U)) {IOLog("IOS6LEO PPP DMA segment rejected bytes=%u uncached=%u pa=%llx length=%llu va=%x\n",size,uncached?1:0,(unsigned long long)physical,(unsigned long long)length,(unsigned int)(uintptr_t)address);m->release();return false;}
+ if(!address||!length||length>size||physical<0x12000000ULL||physical>0x2e700000ULL-size||(physical&4095U)) {IOLog("IOS6LEO PPP DMA segment rejected bytes=%u uncached=%u pa=%llx length=%llu va=%x\n",size,uncached?1:0,(unsigned long long)physical,(unsigned long long)length,(unsigned int)(uintptr_t)address);m->release();return false;}
  /* getPhysicalSegment stops at each IOPL (1MiB here), even for a
   * physically contiguous allocation. Validate the entire chain; never infer
   * contiguity from allocation flags or the first physical address alone. */

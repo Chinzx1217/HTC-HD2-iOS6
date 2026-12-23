@@ -11,6 +11,8 @@ extern "C" {
  * step). Returns 0 after all PCM buffers were acknowledged by the DSP with
  * the speaker path enabled, otherwise a negative LEO_AUDIO_E_* stage code. */
 int ios6leo_audio_beep(unsigned hz,unsigned ms);
+/* The same tone through the earpiece, quiet (-27 dBFS, device volume -20 dB). */
+int ios6leo_audio_ear(unsigned hz,unsigned ms);
 /* Details of the last call for a debug command; any pointer may be NULL.
  * words[0]=stage reached, [1]=last failing DAL/RPC status, [2]=flags
  * (LEO_AUDIO_F_*), [3]=buffers written, [4]=BUF_DONE events, [5]=ACDB bytes,
@@ -50,9 +52,9 @@ enum {
  * The client writes frames and then stores the frame number after its last
  * one in word WRITE_END; all other words are written by the kernel. */
 enum {
- LEO_AUDIO_RING_FRAMES=16384,
+ LEO_AUDIO_RING_FRAMES=32768, /* the plug-in takes the size from OPEN: a power of two */
  LEO_AUDIO_SHM_HEADER_BYTES=4096,
- LEO_AUDIO_SHM_BYTES=4096+16384*4,
+ LEO_AUDIO_SHM_BYTES=4096+LEO_AUDIO_RING_FRAMES*4,
  LEO_AUDIO_SHM_MAGIC_VALUE=0x4c454f41 /* 'LEOA' */
 };
 enum { /* header word indexes */
@@ -74,7 +76,30 @@ enum { /* header word indexes */
  LEO_AUDIO_SHM_STARTS=15,    /* +1 each time the DSP stream is opened; DONE/FED restart at 0 */
  LEO_AUDIO_SHM_WRITE_END=16, /* CLIENT: frame number after the last frame written */
  LEO_AUDIO_SHM_GAIN=17,      /* current linear gain, Q15 */
- LEO_AUDIO_SHM_JACK=18       /* 1: this run plays on the headphones */
+ LEO_AUDIO_SHM_JACK=18,      /* 1: this run plays on the headphones */
+ LEO_AUDIO_SHM_CLEAR=19,     /* +1: the client clears its counters below */
+ LEO_AUDIO_SHM_CLIENT=32     /* CLIENT: 32 counter words, LEO_AUDIO_C_*, only ever printed */
+};
+enum { /* client counters (HAL plug-in) */
+ LEO_AUDIO_C_CYCLES=0,       /* writes that went into the ring */
+ LEO_AUDIO_C_JUMPS=1,        /* the host skipped time: writes whose sample time was later than expected */
+ LEO_AUDIO_C_JUMPED=2,       /* ... frames skipped in total */
+ LEO_AUDIO_C_BACK=3,         /* sample time went backwards */
+ LEO_AUDIO_C_PRIMES=4,       /* (re)starts of the FIFO; the first one of a sound is normal */
+ LEO_AUDIO_C_DROPPED=5,      /* ring full */
+ LEO_AUDIO_C_MIN_AHEAD=6,    /* fewest frames ahead of the feed when a write arrived */
+ LEO_AUDIO_C_FRAMES=7,       /* frames of the last write */
+ LEO_AUDIO_C_HOLES=8,        /* all-silent writes between audible ones (source ran dry) */
+ LEO_AUDIO_C_PPM=9,          /* clock steering now, signed */
+ LEO_AUDIO_C_PPM_MAX=10,     /* largest steering, absolute */
+ LEO_AUDIO_C_LATCHES=11,     /* steering reference taken anew */
+ LEO_AUDIO_C_LATE_MAX=12,    /* longest time between two writes, microseconds */
+ LEO_AUDIO_C_LEAD=13,        /* frames of silence put first at the last start */
+ LEO_AUDIO_C_MAX_AHEAD=14,
+ LEO_AUDIO_C_FRAMES_MAX=15,
+ LEO_AUDIO_C_SAMPLE=16,      /* sample time of the last write, low word */
+ LEO_AUDIO_C_EARLY=17,       /* frames kept from before the DSP ran, at the last start */
+ LEO_AUDIO_C_COUNT=18
 };
 enum { LEO_AUDIO_STATE_IDLE=0, LEO_AUDIO_STATE_STARTING=1, LEO_AUDIO_STATE_RUNNING=2, LEO_AUDIO_STATE_ERROR=4 };
 enum { /* IOConnectCallScalarMethod selectors */
@@ -88,6 +113,12 @@ enum { /* IOConnectCallScalarMethod selectors */
 /* Debug: out[0]=bit0 registered, bit1 client open, bit2 thread alive, bit3
  * wanted; [1]=state, [2]=error, [3]=rate, [4]=fed, [5]=done, [6]=underruns, [7]=starts. */
 void ios6leo_audio_engine_status(uint32_t out[8]);
+/* Playback counters since the run began or were cleared: out[0]=silent periods
+ * inside a sound, [1]=feeds that waited for a late client, [2]=fewest buffers
+ * queued at the DSP, [3]=longest time between two looks at the DSP (us),
+ * [4],[5],[6]=frames played over [5] s + [6] us (the DSP's real rate),
+ * [7]=buffers queued normally; [8..]=client words, LEO_AUDIO_C_*. */
+void ios6leo_audio_engine_counters(uint32_t out[8+LEO_AUDIO_C_COUNT],int clear);
 /* Engine self-test with no user space (needs leo_audio=1): plays hz
  * (20..20000) for ms (100..10000) through the ring like the HAL plug-in.
  * Blocks for the duration; call from a thread that may sleep. 0 = every frame

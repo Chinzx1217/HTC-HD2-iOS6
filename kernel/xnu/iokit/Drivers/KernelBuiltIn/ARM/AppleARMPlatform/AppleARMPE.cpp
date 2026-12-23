@@ -40,6 +40,7 @@ extern "C" void ios7leo_prepare_log_reader(void);
 extern "C" int ios6leo_photos_integrity_start(IOService *);
 extern void ios6leo_register_usb_serial(IOService *platform);
 extern "C" void ios6leo_register_bluetooth(IOService *platform);
+extern void ios6leo_register_alerts(IOService *platform);
 extern "C" void ios6leo_register_audio(IOService *platform);
 #endif
 #if BOARD_CONFIG_ARMPBA8
@@ -111,6 +112,7 @@ bool AppleARMPE::start(IOService * provider)
     ios7leo_register_sd(this);
     ios6leo_register_wifi_diagnostic(this); /* Explicit opt-in; no default radio work. */
     ios7leo_register_hid_touch(this);
+    ios6leo_register_alerts(this); /* Motor for iOS alerts, charging light; only with leo_vib=1, leo_led=1. */
     ios6leo_register_battery_telemetry(this); /* Read-only; no charger/calibration writes. */
     (void)ios6leo_publish_plain_key_state(); /* Reads provisioned state only. */
     ios6leo_register_usb_serial(this); /* Polled debug serial; leo_usb=0 disables. */

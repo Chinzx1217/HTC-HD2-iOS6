@@ -45,7 +45,7 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 | Notification light, flashlight | In progress |
 | Microphone, camera, faster graphics | Not working yet |
 
-"Next release" means that it runs on our phone, but is not in the download or in this source yet.
+"Next release" means that it runs on our phone, and its source is here, but it is not in the download yet. This source is under development: the newest parts may not have been tested.
 
 Apart from Wi-Fi, settings are not kept after a restart.
 

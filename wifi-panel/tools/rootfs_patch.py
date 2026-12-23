@@ -188,7 +188,12 @@ def open_target(target, inner, writable):
         import fatfile
         f = fatfile.FatFile(target, inner, writable)
         return f, f.size
-    return open(target, 'r+b' if writable else 'rb'), Path(target).stat().st_size
+    f = open(target, 'r+b' if writable else 'rb')
+    if writable and os.environ.get('HD2_UNDO'):         # keep the old bytes, see tools\undo.py
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
+        import undo
+        f = undo.Journaled(f, os.environ['HD2_UNDO'])
+    return f, Path(target).stat().st_size
 
 
 def apply(delta_path, target, inner=None):

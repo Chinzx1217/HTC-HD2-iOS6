@@ -3,6 +3,16 @@
 Nothing here has been applied to any image. Kernel side: `IOS6LeoBluetooth.cpp`
 (boot-arg `leo_bt=1`).
 
+## Short way: one tool for steps 1 to 3
+
+    python tools\card_bt.py G:            (plan and check only)
+    python tools\card_bt.py G: --write    (folder + script + firmware, BTServer start-up fix, daemons on)
+    python tools\card_bt.py G: --off --write    (daemons off again, nothing else touched)
+
+Planned and read back through an overlay of the RUN55 image (on, again, off, on);
+never written to a card or image, never seen by a real HFS driver. Write it only
+together with `leo_bt=1`. The steps below are the same thing by hand.
+
 ## What is in this folder
 
 | File | Goes to | Note |
@@ -58,8 +68,7 @@ PCM pin setup are for another board, so range and call audio are unknown.
 ## Step 3: HD2 firmware and script (three new files)
 
 `/private/etc/bluetool/` does not exist in the image, so this needs a folder
-and two files created, which no in-place tool here can do. Ways, smallest
-first:
+and two files created. `tools\card_bt.py` does that in place. Other ways:
 
 1. The image is HFSX without a journal, so Linux mounts it read-write
    (`mount -t hfsplus -o loop,rw`), and macOS attaches it (`hdiutil`, as the
@@ -75,8 +84,8 @@ The script drops the four iPhone-only lines of the stock one (`bcm -g`,
 `bcm -p`, `bcm -P`: I2S/PCM pin routing; `bcm -r 0x86E01=0x0A`: a byte inside
 Apple's patch) and replaces `bcm -W` by `bcm -w /etc/bluetool/bcm4329.hcd`.
 Line format: the same one-command-per-line strings BlueTool has built in; that
-BlueTool reads the file this way is taken from its `stat`/read code, the line
-syntax was not tested.
+BlueTool reads the file this way, and `bcm -w <file>`, was read in its code; not
+run on the phone.
 
 ## LMP subversion (which chip BlueTool sees)
 
@@ -84,7 +93,7 @@ BlueTool picks script and firmware by LMP subversion with manufacturer 15:
 0x4217 = BCM4329B1, 0x610d = BCM4329C0, 0x8107 = BCM4325. Anything else is
 "BCM" and ends in "Error - no firmware for this platform."
 
-- Phone: the `bt` self-test line `lmp_subversion=` says what the chip reports.
+- Phone: the `bt` chip test line `lmp_subversion=` says what the chip reports.
   `4217`: nothing to do. Anything else: the compare is one instruction in
   `/usr/sbin/BlueTool`, `movw r1, #0x4217` at file offset 0xC77C, bytes
   `44 f2 17 21`. Thumb-2 MOVW splits the value as imm4:i:imm3:imm8; the two

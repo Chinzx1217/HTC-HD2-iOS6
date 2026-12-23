@@ -8,3 +8,4 @@ artifacts/touchdiag.img
 
 # Private pinned BCM firmware/NVRAM generated locally, never source redistribution.
 /xnu/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoWiFiPayload.inc
+/xnu/iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoBluetoothPayload.inc

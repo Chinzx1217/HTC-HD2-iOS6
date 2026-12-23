@@ -17,7 +17,7 @@ static int leo_ppp_job(LeoPPPJob *out,uint32_t src,uint32_t src_bytes,uint32_t d
 {
  if(!out || !((sw==320&&sh==480&&dw==480&&dh==800)||(sw==16&&sh==16&&dw==16&&dh==16)) || !(format==0x42475241U||format==0x52474241U))return 0;
  uint64_t sn=(uint64_t)sw*sh*4U,dn=(uint64_t)dw*dh*4U;
- if((src|dst)&4095U || src<0x20000000U||dst<0x20000000U || (uint64_t)src+src_bytes>0x2e700000ULL || (uint64_t)dst+dst_bytes>0x2e700000ULL || sn>src_bytes||dn>dst_bytes || ((uint64_t)src<(uint64_t)dst+dst_bytes&&(uint64_t)dst<(uint64_t)src+src_bytes))return 0;
+ if((src|dst)&4095U || src<0x12000000U||dst<0x12000000U || (uint64_t)src+src_bytes>0x2e700000ULL || (uint64_t)dst+dst_bytes>0x2e700000ULL || sn>src_bytes||dn>dst_bytes || ((uint64_t)src<(uint64_t)dst+dst_bytes&&(uint64_t)dst<(uint64_t)src+src_bytes))return 0;
  LeoPPPJob j={0};j.src=src;j.dst=dst;j.src_roi=sh<<16|sw;j.dst_roi=dh<<16|dw;j.src_stride=(sw*4U)*0x10001U;j.dst_stride=(dw*4U)*0x10001U;
  j.src_cfg=0x267ff;j.src_pack=format==0x42475241U?0x03020001U:0x03010002U;j.dst_cfg=0x327ff;j.dst_pack=0x03020001;
  if(sw!=dw||sh!=dh){j.op=3;j.scale_cfg=0x3c;j.phase_x=0x154fa1f0;j.phase_y=0x132f1950;}

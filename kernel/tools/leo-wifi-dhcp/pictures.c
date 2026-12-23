@@ -89,6 +89,9 @@ static int install(const char *png, const char *temporary, const char *bitmap, u
 	return rename(temporary, bitmap) ? 13 : 0;
 }
 
+extern int leo_save_restore(void);
+extern void leo_save_wallpapers(void);
+
 void leo_wallpaper_install(void)
 {
 	unsigned char *file, *rows;
@@ -103,6 +106,8 @@ void leo_wallpaper_install(void)
 	}
 	free(file);
 	free(rows);
+	leo_save_wallpapers();
+	(void)leo_save_restore(); /* a wallpaper chosen in Settings replaces these */
 	LeoFILE *console = fopen("/dev/console", "w");
 	if (console) {
 		char text[] = "leo-wallpaper: home=00 lock=00 late=0\n";
@@ -130,7 +135,10 @@ void leo_wallpaper_tick(void)
 	file = malloc(FILE_MAX);
 	rows = malloc(ROW * H);
 	if (file && rows && !install(PICTURES "122~iphone.png", DIR "/.home", DIR "/HomeBackground.cpbitmap", file, rows))
+	{
+		leo_save_wallpapers();
 		(void)notify_post("com.apple.springboard.wallpaperchanged");
+	}
 	free(file);
 	free(rows);
 }

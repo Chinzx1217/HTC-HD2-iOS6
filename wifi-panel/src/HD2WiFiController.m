@@ -3,6 +3,7 @@
  *   [ Wi-Fi                      (switch) ]
  *   Choose a Network...  (spinner while scanning)
  *   [ (check/spinner) Name    (lock)(signal) ]  ...
+ *   [ Other...                            >  ]
  *
  * It talks only to hd2wifi.h (our driver interface), never to wifid.
  *
@@ -46,7 +47,7 @@
 	/* join in progress (from the tap until joined / failed) */
 	BOOL _hd2JoinPending, _hd2JoinStarted;
 	int _hd2JoinTicks;
-	hd2wifi_network _hd2JoinTarget;
+	hd2wifi_network _hd2JoinTarget;  /* kept after the join: the only source for a hidden network's row */
 	/* network waiting for its password sheet */
 	hd2wifi_network _hd2PromptTarget;
 }
@@ -108,6 +109,23 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 		if (j == count) _hd2Networks[count++] = raw[i];
 		else if (raw[i].rssi > _hd2Networks[j].rssi) _hd2Networks[j] = raw[i];
 	}
+	/* a network that does not announce its name is not in the scan: show it while it is ours */
+	const uint8_t *ssid = _hd2JoinPending ? _hd2JoinTarget.ssid : _hd2Status.ssid;
+	unsigned length = _hd2JoinPending ? _hd2JoinTarget.ssid_len : _hd2Status.ssid_len;
+	if ([self hd2PowerShown] && length && count < HD2WIFI_MAX_NETWORKS &&
+	    (_hd2JoinPending || _hd2Status.state == HD2WIFI_STATE_JOINED || _hd2Status.state == HD2WIFI_STATE_JOINING)) {
+		int j = 0;
+		while (j < count && !HD2SameSSID(ssid, length, _hd2Networks[j].ssid, _hd2Networks[j].ssid_len)) j++;
+		if (j == count) {
+			hd2wifi_network *net = &_hd2Networks[count++];
+			memset(net, 0, sizeof *net);
+			memcpy(net->ssid, ssid, length);
+			net->ssid_len = (uint8_t)length;
+			net->security = HD2SameSSID(ssid, length, _hd2JoinTarget.ssid, _hd2JoinTarget.ssid_len)
+				? _hd2JoinTarget.security : HD2WIFI_SEC_WPA2_PSK;
+			net->rssi = _hd2Status.rssi ? _hd2Status.rssi : -70;
+		}
+	}
 	qsort(_hd2Networks, (size_t)count, sizeof _hd2Networks[0], HD2CompareNetworks);
 	_hd2Count = count;
 }
@@ -151,6 +169,11 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 			[row setProperty:[NSNumber numberWithInt:[self hd2MarkFor:net]] forKey:HD2KeyMark];
 			[list addObject:row];
 		}
+		PSSpecifier *other = [PSSpecifier preferenceSpecifierNamed:@"Other\u2026" target:self
+		                                                       set:NULL get:NULL detail:Nil cell:linkCell edit:Nil];
+		[other setProperty:[HD2WiFiNetworkCell class] forKey:@"cellClass"];
+		[other setProperty:[NSNumber numberWithBool:YES] forKey:HD2KeyOther];
+		[list addObject:other];
 	}
 	return list;
 }
@@ -287,6 +310,11 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 	int index = [self indexForIndexPath:indexPath];
 	PSSpecifier *row = index >= 0 && index < (int)[_hd2Specifiers count] ? [_hd2Specifiers objectAtIndex:index] : nil;
 	NSNumber *which = [row propertyForKey:HD2KeyNetwork];
+	if ([row propertyForKey:HD2KeyOther]) {
+		[tableView deselectRowAtIndexPath:indexPath animated:YES];
+		if (!_hd2JoinPending) [self hd2ShowSheet:nil security:HD2WIFI_SEC_OPEN join:@selector(hd2OtherEntered:)];
+		return;
+	}
 	if (!which) { [super tableView:tableView didSelectRowAtIndexPath:indexPath]; return; }
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	int i = [which intValue];
@@ -300,9 +328,12 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 	}
 	if (net.security == HD2WIFI_SEC_OPEN) { [self hd2Join:&net password:nil]; return; }
 	_hd2PromptTarget = net;
+	[self hd2ShowSheet:HD2NetworkName(net.ssid, net.ssid_len) security:net.security join:@selector(hd2PasswordEntered:)];
+}
+
+- (void)hd2ShowSheet:(NSString *)name security:(int)security join:(SEL)join {
 	HD2WiFiPasswordController *sheet = [[HD2WiFiPasswordController alloc]
-		initWithNetworkName:HD2NetworkName(net.ssid, net.ssid_len) security:net.security
-		             target:self join:@selector(hd2PasswordEntered:) cancel:@selector(hd2PasswordCancelled)];
+		initWithNetworkName:name security:security target:self join:join cancel:@selector(hd2PasswordCancelled)];
 	UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:sheet];
 	[self presentViewController:nav animated:YES completion:nil];
 	[nav release];
@@ -333,6 +364,22 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 - (void)hd2PasswordEntered:(NSString *)password {
 	[self dismissViewControllerAnimated:YES completion:nil];
 	[self hd2Join:&_hd2PromptTarget password:password];
+}
+
+/* "Other Network": name and security were typed, nothing is known from a scan */
+- (void)hd2OtherEntered:(HD2WiFiPasswordController *)sheet {
+	hd2wifi_network net;
+	memset(&net, 0, sizeof net);
+	const char *name = [[sheet hd2NetworkName] UTF8String];
+	size_t length = name ? strlen(name) : 0;
+	NSString *password = [sheet hd2Password];
+	net.security = (uint8_t)[sheet hd2Security];
+	if (length && length <= HD2WIFI_SSID_MAX) {
+		memcpy(net.ssid, name, length);
+		net.ssid_len = (uint8_t)length;
+		[self hd2Join:&net password:net.security == HD2WIFI_SEC_OPEN ? nil : password];
+	}
+	[self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)hd2Join:(const hd2wifi_network *)net password:(NSString *)password {

@@ -139,6 +139,7 @@ extern "C" int leo_wifi_runtime_pmk(const char *passphrase,uint32_t length,const
 
 extern "C" int ios6leo_sd_slot_open(const uint8_t *dir11,const uint8_t *name11,uint32_t *sectors,int *detail);
 extern "C" int ios6leo_sd_slot_write(uint32_t logical,const uint8_t *bytes);
+extern "C" int ios6leo_display_is_dark(void);
 class IOS6LeoWiFiController:public IOService {
  OSDeclareDefaultStructors(IOS6LeoWiFiController)
  IOMedia *raw;IOBufferMemoryDescriptor *bounce;bool rawOpened;
@@ -153,6 +154,10 @@ class IOS6LeoWiFiController:public IOService {
  bool radioMapped,joinEnabled,forceJoin,forceDisconnect,scanPublish,rssiUnsupported,statusPublished;
  uint32_t scanPhase,scanMode,scanSeen,scanFetches,scanCount,scanGeneration;
  uint64_t scanDeadline,scanNextFetch,nextRssi;
+ /* After a radio fault the same network is joined again by itself (3 s, 10 s,
+  * 30 s, then every minute, after ten failures every 5 minutes; at once when
+  * the screen comes on). Only an explicit disconnect stops that. */
+ bool retryWanted;uint32_t retryCount;uint64_t retryAt;
  int scanResult,rssi,lastFault,configResult;
  leo_wifi_scan_entry scanScratch[LEO_WIFI_RUNTIME_SCAN_MAX];
  leo_wifi_runtime_network scanTable[LEO_WIFI_RUNTIME_SCAN_MAX];
@@ -534,10 +539,14 @@ class IOS6LeoWiFiController:public IOService {
   if(!network||!leo_wifi_network_copy_name(network,interfaceName,sizeof(interfaceName))){note(7,-13);lastFault=-13;setProperty("NativeInterfaceReady",false);return;}
   setProperty("NativeInterfaceReady",true);publishConfiguration(true,false);
   uint64_t nextJoin=0;unsigned attempts=0;bool lastLink=false;
+  bool dark=false,saving=false;uint32_t normalPower=0;
   leo_wifi_session_stats stats={};uint32_t lastAttempt=0;int lastAssociationResult=0;uint32_t lastCandidateFlags=0,lastQualificationPhase=0;
   while(!stopRequested){
    /* A runtime join/reconnect starts the 10 s/60 s retry schedule again. */
    if(takeRequests()&(LEO_WIFI_RUNTIME_PENDING_JOIN|LEO_WIFI_RUNTIME_PENDING_RECONNECT)){attempts=0;nextJoin=0;}
+   bool nowDark=ios6leo_display_is_dark()!=0;
+   if(dark&&!nowDark){attempts=0;nextJoin=0;} /* screen on: reconnect now, not at the next retry */
+   dark=nowDark;
    IOLockLock(backendLock);
    (void)leo_wifi_session_snapshot(session,&stats,0);
    if(!stats.fault&&forceDisconnect){
@@ -559,6 +568,12 @@ class IOS6LeoWiFiController:public IOService {
    if(result>=0&&!stats.fault){
     if(scanPhase)scanStep();
     rssiStep(stats);
+    if(!stats.link_up)saving=false;
+    else if(dark!=saving&&!scanPhase){
+     int power=leo_wifi_session_power_save(session,dark?1:0,&normalPower);
+     if(power&&power!=-19)result=power;
+     saving=dark;
+    }
     (void)leo_wifi_session_snapshot(session,&stats,0);
    }
    IOLockUnlock(backendLock);
@@ -566,7 +581,7 @@ class IOS6LeoWiFiController:public IOService {
    /* Never hold backendLock across ifnet reentry/callouts. Real event+SSID+
     * BSSID(+keyed supplicant for WPA2), not raw LINK, supplies this value. */
    bool link=stats.link_up!=0;
-   if(link!=lastLink){leo_wifi_network_physical_link(network,link);record(stats,result);lastLink=link;if(link)rememberNetwork();}
+   if(link!=lastLink){leo_wifi_network_physical_link(network,link);record(stats,result);lastLink=link;if(link){retryCount=0;rememberNetwork();}}
    publishConfiguration(true,link);
    if(stats.association_attempt!=lastAttempt||stats.association_result!=lastAssociationResult||stats.candidate_flags!=lastCandidateFlags||stats.qualification_phase!=lastQualificationPhase){
     record(stats,result);lastAttempt=stats.association_attempt;lastAssociationResult=stats.association_result;lastCandidateFlags=stats.candidate_flags;lastQualificationPhase=stats.qualification_phase;
@@ -579,7 +594,7 @@ class IOS6LeoWiFiController:public IOService {
     (void)leo_wifi_network_receive_ethernet(network,receiveFrame,bytes);
    }
    leo_wifi_network_tx_ready(network);
-   IOSleep(20); /* Poll remains active before administrative data enable. */
+   IOSleep(dark?60:20); /* Poll remains active before administrative data enable. */
   }
 #else
   lastFault=-13;
@@ -598,11 +613,17 @@ class IOS6LeoWiFiController:public IOService {
   /* HD2WIFI.CFG keeps its meaning: a valid file is joined at boot. Without
    * it the radio stays off until somebody explicitly asks for a scan or a
    * join. After a fault the radio is powered off as before; it is started
-   * again only by the next explicit request, never in a retry loop. */
+   * again by the next explicit request or, if it was joined, by the bounded
+   * retry above. */
   joinEnabled=cfg==LEO_WIFI_CONFIG_OK;
   IOLockLock(runtimeLock);runtimeShared.worker=1;IOLockUnlock(runtimeLock);
+  bool darkBefore=false;
   while(!stopRequested){
    (void)takeRequests();
+   if(forceDisconnect)retryWanted=false;
+   bool nowDark=ios6leo_display_is_dark()!=0,woken=darkBefore&&!nowDark;darkBefore=nowDark;
+   if(retryWanted&&(scanPhase||woken||now(this)>=retryAt))joinEnabled=true;
+   if(joinEnabled)retryWanted=false;
    if(!joinEnabled&&!scanPhase){
     forceJoin=forceDisconnect=false;
     publishRuntime(lastFault?LEO_WIFI_RUNTIME_FAULT:LEO_WIFI_RUNTIME_OFF,0);IOSleep(100);continue;
@@ -610,7 +631,14 @@ class IOS6LeoWiFiController:public IOService {
    forceDisconnect=false;
    live();
    if(scanPhase)scanFinish(lastFault?lastFault:-3);
+   retryWanted=joinEnabled&&lastFault&&configuration.ssid_length&&!stopRequested;
    teardown();
+   if(retryWanted){
+    static const uint32_t waits[4]={3,10,30,60};
+    uint32_t wait=retryCount>=10U?300U:waits[retryCount<3U?retryCount:3U];
+    ++retryCount;retryAt=now(this)+(uint64_t)wait*1000000000ULL;
+    IOLog("BOOTWIFI radio fault %d, network is joined again in %u s\n",lastFault,wait);
+   }
    joinEnabled=false;forceJoin=forceDisconnect=false;
    publishRuntime(lastFault?LEO_WIFI_RUNTIME_FAULT:LEO_WIFI_RUNTIME_OFF,0);
   }
@@ -625,6 +653,7 @@ public:
  virtual bool init(OSDictionary *p=0){
   raw=0;bounce=0;rawOpened=false;backendLock=0;sessionMemory=0;sessionBytes=0;session=0;network=0;stopRequested=0;
   generation=0;publishedReady=publishedLink=hasPublication=false;
+  retryWanted=false;retryCount=0;retryAt=0;
   radioMapped=joinEnabled=forceJoin=forceDisconnect=scanPublish=rssiUnsupported=statusPublished=false;
   scanPhase=scanMode=scanSeen=scanFetches=scanCount=scanGeneration=0;scanDeadline=scanNextFetch=nextRssi=0;
   scanResult=rssi=lastFault=0;configResult=LEO_WIFI_CONFIG_NONE;

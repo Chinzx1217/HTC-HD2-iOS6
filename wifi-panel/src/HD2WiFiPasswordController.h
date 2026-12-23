@@ -13,7 +13,13 @@
 	SEL _joinAction, _cancelAction;
 	UITableView *_tableView;
 	UITextField *_field;
+	UITextField *_nameField;          /* only in the "Other Network" sheet */
+	BOOL _picking;                    /* the security list is on top of this sheet */
 }
 - (id)initWithNetworkName:(NSString *)name security:(int)security
                    target:(id)target join:(SEL)join cancel:(SEL)cancel;
+/* name nil = Apple's "Other Network" sheet: Name, Security (None / WPA2), Password */
+- (NSString *)hd2NetworkName;
+- (int)hd2Security;
+- (NSString *)hd2Password;
 @end

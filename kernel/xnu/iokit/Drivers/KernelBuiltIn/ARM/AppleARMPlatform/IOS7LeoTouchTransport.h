@@ -64,6 +64,14 @@ int leo_touch_transport_poll(LeoTouchState *,LeoTouchReport *);
  * backlight writes only; DS2746 pointer selection/read only, no config/ACR. */
 int leo_touch_aux_write(LeoTouchState *,uint32_t address,uint32_t command,const uint8_t *,uint32_t);
 int leo_touch_aux_read(LeoTouchState *,uint32_t address,uint32_t reg,uint8_t *,uint32_t);
+/* microP BMA150 commands only, same lock rule. One attempt, no settle delay,
+ * no retry and never a bus recovery. LEO_TOUCH_NOT_READY without any traffic
+ * while a contact is down, the touch line is low, the bus is quarantined or
+ * the previous transfer is under 1.5 ms old. */
+int leo_touch_gsensor_write(LeoTouchState *,uint32_t command,const uint8_t *,uint32_t);
+int leo_touch_gsensor_read(LeoTouchState *,uint32_t command,uint8_t *,uint32_t);
+/* Notification light, microP command 0x51 {0, mode 0..3}, same rules as above. */
+int leo_touch_led_write(LeoTouchState *,uint32_t mode);
 #ifdef __cplusplus
 }
 #endif

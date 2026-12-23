@@ -56,13 +56,17 @@ int ios6leo_audio_beep(unsigned hz,unsigned ms);
 int ios6leo_audio_mic_test(unsigned ms,uint32_t out[8]);
 void ios6leo_audio_last(uint32_t words[8]);
 int ios6leo_audio_engine_test(unsigned hz,unsigned ms,uint32_t out[8]);
-void ios6leo_audio_engine_status(uint32_t out[8]);
-int ios6leo_bt_selftest(char *out,unsigned cap);
+#include "IOS6LeoAudio.h"
+int ios6leo_bt_test(void (*emit)(const char *line),unsigned mode);
+void ios6leo_vib_command(int ms,char *out,unsigned cap);
+void ios6leo_led_command(unsigned mode,char *out,unsigned cap);
 void ios6leo_bt_status(char *out,unsigned cap);
 void ios6leo_sd_speed(uint32_t out[8]);
 void ios6leo_fps_stats(uint32_t out[16]);
 void ios6leo_cpu_info(uint32_t out[8]);
 void ios6leo_touch_stats(uint32_t out[8]);
+int ios6leo_gpu_run(int stage,int keepRail);
+void ios6leo_gpu_status(uint32_t out[4]);
 }
 /* put: 0 = command mode, 1 = receiving raw file sectors, 2 = discarding the
  * rest of a failed transfer until the host is quiet. */
@@ -499,7 +503,7 @@ static void wifi_command(const char *rest)
   for(unsigned i=0;i<32;i++)pmk[i]=0;
  }else usb_printf("usage: wifi | wifi scan | wifi list | wifi join ... | wifi disconnect | wifi reconnect\n");
 }
-static volatile UInt32 beepBusy;static unsigned beepHz,beepMs;static volatile int beepResult;
+static volatile UInt32 beepBusy;static bool beepEar;static unsigned beepHz,beepMs;static volatile int beepResult;
 static volatile int aplayBusy;static int aplayResult;static unsigned aplayHz,aplayMs;static uint32_t aplayOut[8];
 static void aplay_thread(void *,wait_result_t)
 {
@@ -509,7 +513,7 @@ static void aplay_thread(void *,wait_result_t)
 }
 static void beep_thread(void *,wait_result_t)
 {
- beepResult=ios6leo_audio_beep(beepHz,beepMs);beepBusy=0;
+ beepResult=beepEar?ios6leo_audio_ear(beepHz,beepMs):ios6leo_audio_beep(beepHz,beepMs);beepBusy=0;
  IOLog("IOS6LEO AUDIO beep result=%d\n",beepResult);
  thread_terminate_self();
 }
@@ -520,13 +524,22 @@ static void mic_thread(void *,wait_result_t)
  IOLog("IOS6LEO AUDIO mic result=%d\n",micResult);
  thread_terminate_self();
 }
-static volatile UInt32 btBusy;static char btText[1536];
+static volatile UInt32 btBusy;static unsigned btMode;
+static void bt_emit(const char *line)
+{
+ for(const char *p=line;*p;){char part[200];unsigned n=0;while(*p&&n<sizeof(part)-1)part[n++]=*p++;part[n]=0;usb_printf("%s",part);}
+}
 static void bt_thread(void *,wait_result_t)
 {
- btText[0]=0;int result=ios6leo_bt_selftest(btText,sizeof(btText)-1);btText[sizeof(btText)-1]=0;
- usb_printf("\nbt selftest result=%d\n",result);
- for(const char *p=btText;*p;){char part[200];unsigned n=0;while(*p&&n<sizeof(part)-1)part[n++]=*p++;part[n]=0;usb_printf("%s",part);}
- usb_printf("\nhd2> ");btBusy=0;
+ int result=ios6leo_bt_test(bt_emit,btMode);
+ usb_printf("bt result=%d\nhd2> ",result);btBusy=0;
+ thread_terminate_self();
+}
+static volatile UInt32 gpuBusy;static int gpuStage,gpuKeep;
+static void gpu_thread(void *,wait_result_t)
+{
+ int result=ios6leo_gpu_run(gpuStage,gpuKeep);
+ usb_printf("gpu result=%d\nhd2> ",result);gpuBusy=0;
  thread_terminate_self();
 }
 static void run_command(const char *line)
@@ -540,6 +553,8 @@ static void run_command(const char *line)
              " mem             page counters\n ps              process list\n kill PID [SIG]  signal a process (default 15)\n"
              " usb             controller state\n reboot          restart the phone\n clk             timer counters\n");
   usb_printf(" logo [toggle]   boot logo state / switch logo and text\n put PATH N      overwrite an SD file in place (host tool)\n");
+  usb_printf(" bt [rom|scan]   Bluetooth chip test (rom: no patch, scan: find devices)\n bt s            Bluetooth driver state (leo_bt=1)\n");
+  usb_printf(" vib [MS]        motor on for MS (at most 1000); without MS: state\n led green|amber|blink|off  light for 30 s; led auto, led s\n");
   usb_printf(" wifi            Wi-Fi state, network, RSSI\n wifi scan       scan, then print the table (wifi list = last table)\n"
              " wifi join <ssid-hex>|#ROW open | <pmk-hex-64> | pass <passphrase>\n wifi disconnect | wifi reconnect\n");
  }else if(word(line,"ver",&rest)){
@@ -615,23 +630,45 @@ static void run_command(const char *line)
    if(got<n)usb_printf("(%u of %u words present)\n",got,n);}
  }else if(word(line,"touch",&rest)){
   uint32_t t[8];ios6leo_touch_stats(t);
-  usb_printf("touch polls=%u reads=%u reports=%u down=%u move=%u up=%u fast-ticks=%u longest-poll=%u us fast=%u finger=%u\n",
-   t[0],t[1],t[2],t[3],t[4],t[5],t[6],t[7]&0xffffffU,(t[7]>>24)&1U,(t[7]>>25)&1U);
+  usb_printf("touch polls=%u reads=%u reports=%u down=%u move=%u up=%u fast-ticks=%u longest-poll=%u us fast=%u finger=%u taps-kept-still=%u\n",
+   t[0],t[1],t[2],t[3],t[4],t[5],t[6],t[7]&0xffffffU,(t[7]>>24)&1U,(t[7]>>25)&1U,t[7]>>26);
  }else if(word(line,"sd",&rest)){
   uint32_t s[8];ios6leo_sd_speed(s);
   usb_printf("sd width=%u clock=%u Hz sectors=%u busy=%u ms last-multi-error=%d fallback=%u flags=%08x readahead-hits=%u\n",
    s[0],s[1],s[2],s[3],(int)s[4],s[5],s[6],s[7]);
   if(s[3])usb_printf("sd average %u KiB/s\n",(unsigned)(((uint64_t)s[2]*500ULL)/s[3]));
  }else if(word(line,"bt",&rest)){
-  /* Bluetooth chip self-test (power, HCI reset, version) on its own thread. */
+  /* bt = chip test with the firmware patch, bt rom = without it, bt scan =
+   * chip test, then a search for devices; bt s = driver state. */
   thread_t t=THREAD_NULL;
   while(*rest==' ')rest++;
-  if(rest[0]=='s'){static char status[512];status[0]=0;ios6leo_bt_status(status,sizeof(status)-1);status[sizeof(status)-1]=0;
-   for(const char *p=status;*p;){char part[200];unsigned n=0;while(*p&&n<sizeof(part)-1)part[n++]=*p++;part[n]=0;usb_printf("%s",part);}
-   usb_printf("\n");}
+  bool rom=rest[0]=='r',scan=rest[0]=='s'&&rest[1]=='c';
+  if(rest[0]=='s'&&!scan){static char status[512];status[0]=0;ios6leo_bt_status(status,sizeof(status)-1);status[sizeof(status)-1]=0;
+   bt_emit(status);usb_printf("\n");}
   else if(btBusy)usb_printf("bt: still running\n");
-  else{btBusy=1;if(kernel_thread_start_priority(bt_thread,0,31,&t)==KERN_SUCCESS){thread_deallocate(t);usb_printf("bt selftest started\n");}
+  else{btBusy=1;btMode=rom?1U:scan?2U:0U;if(kernel_thread_start_priority(bt_thread,0,31,&t)==KERN_SUCCESS){thread_deallocate(t);usb_printf("bt chip test started\n");}
    else{btBusy=0;usb_printf("bt: no thread\n");}}
+ }else if(word(line,"vib",&rest)){
+  while(*rest==' ')rest++;
+  char text[200];ios6leo_vib_command(*rest>='0'&&*rest<='9'?(int)(parse_number(&rest)&0xffffU):-1,text,sizeof(text));usb_printf("%s",text);
+ }else if(word(line,"led",&rest)){
+  while(*rest==' ')rest++;
+  unsigned mode=rest[0]=='g'?1U:rest[0]=='a'&&rest[1]=='m'?2U:rest[0]=='b'?3U:rest[0]=='o'?0U:rest[0]=='a'?254U:255U;
+  char text[260];ios6leo_led_command(mode,text,sizeof(text));
+  for(const char *p=text;*p;){char part[120];unsigned n=0;while(*p&&n<sizeof(part)-1)part[n++]=*p++;part[n]=0;usb_printf("%s",part);}
+ }else if(word(line,"gpu",&rest)){
+  /* Adreno test, needs boot-arg leo_gpu=1. gpu id = power and chip ID, gpu ring
+   * = and command processor, gpu = and fill; "keep" leaves the rail on; gpu s = state. */
+  const char *more=0;while(*rest==' ')rest++;
+  uint32_t g[4];ios6leo_gpu_status(g);
+  int stage=word(rest,"id",&more)?1:word(rest,"ring",&more)?2:3;if(stage==3)more=rest;
+  while(*more==' ')more++;
+  bool keep=word(more,"keep",&more);
+  if(*rest=='s'||gpuBusy)usb_printf("gpu busy=%u result=%d step=%u id=%06x rbbm=%08x\n",(unsigned)gpuBusy,(int)g[0],g[1],g[2],g[3]);
+  else if(*more)usb_printf("usage: gpu [id|ring] [keep] | gpu s\n");
+  else{thread_t t=THREAD_NULL;gpuBusy=1;gpuStage=stage;gpuKeep=keep;
+   if(kernel_thread_start_priority(gpu_thread,0,31,&t)==KERN_SUCCESS){thread_deallocate(t);usb_printf("gpu test started\n");}
+   else{gpuBusy=0;usb_printf("gpu: no thread\n");}}
  }else if(word(line,"clk",&rest)){
   uint32_t c[16];Leo_timer_stats(c);
   usb_printf("clk retry=%u back-small=%u back-rebase=%u back-last=%u init-first=%u init-settled=%u init-reads=%u\n"
@@ -642,6 +679,14 @@ static void run_command(const char *line)
  }else if(word(line,"astat",&rest)){
   uint32_t e[8];ios6leo_audio_engine_status(e);
   usb_printf("astat %08x %08x %08x %08x %08x %08x %08x %08x\n",e[0],e[1],e[2],e[3],e[4],e[5],e[6],e[7]);
+  /* "astat 1" clears the counters after printing them */
+  uint32_t c[8+LEO_AUDIO_C_COUNT];const uint32_t *p=c+8;ios6leo_audio_engine_counters(c,parse_number(&rest)==1U);
+  usb_printf("feed gaps=%u waits=%u min-queued=%u of %u max-look=%u us played=%u frames in %u.%06u s\n",c[0],c[1],c[2],c[7],c[3],c[4],c[5],c[6]);
+  usb_printf("host writes=%u skips=%u skipped=%u back=%u primes=%u dropped=%u holes=%u ahead min=%d now-max=%d lead=%u\n",
+             p[LEO_AUDIO_C_CYCLES],p[LEO_AUDIO_C_JUMPS],p[LEO_AUDIO_C_JUMPED],p[LEO_AUDIO_C_BACK],p[LEO_AUDIO_C_PRIMES],p[LEO_AUDIO_C_DROPPED],p[LEO_AUDIO_C_HOLES],
+             (int)p[LEO_AUDIO_C_MIN_AHEAD],(int)p[LEO_AUDIO_C_MAX_AHEAD],p[LEO_AUDIO_C_LEAD]);
+  usb_printf("host frames=%u max=%u longest-pause=%u us steer=%d ppm max=%u latches=%u sample=%u early=%u\n",
+             p[LEO_AUDIO_C_FRAMES],p[LEO_AUDIO_C_FRAMES_MAX],p[LEO_AUDIO_C_LATE_MAX],(int)p[LEO_AUDIO_C_PPM],p[LEO_AUDIO_C_PPM_MAX],p[LEO_AUDIO_C_LATCHES],p[LEO_AUDIO_C_SAMPLE],p[LEO_AUDIO_C_EARLY]);
  }else if(word(line,"aplay",&rest)){
   unsigned hz=parse_number(&rest),ms=parse_number(&rest);if(!ms)ms=2000;
   if(hz>1U&&!aplayBusy){aplayHz=hz;aplayMs=ms;aplayBusy=1;thread_t t=THREAD_NULL;
@@ -649,13 +694,14 @@ static void run_command(const char *line)
    else{aplayBusy=0;usb_printf("aplay: no thread\n");}}
   usb_printf("aplay busy=%u result=%d out %08x %08x %08x %08x %08x %08x %08x %08x\n",(unsigned)aplayBusy,aplayResult,
    aplayOut[0],aplayOut[1],aplayOut[2],aplayOut[3],aplayOut[4],aplayOut[5],aplayOut[6],aplayOut[7]);
- }else if(word(line,"beep",&rest)){
+ }else if(word(line,"beep",&rest)||word(line,"ear",&rest)){
+  /* "ear 1000 1000" = the same tone, quiet, through the earpiece */
   /* Speaker self-test on its own thread: it blocks for seconds. */
   unsigned hz=parse_number(&rest),ms=parse_number(&rest);if(!hz)hz=1000;if(!ms)ms=1000;
   uint32_t a[8];ios6leo_audio_last(a);
   if(rest[0]==' '||hz==1U||beepBusy){/* "beep 1" = report only */}
-  else{beepHz=hz;beepMs=ms;beepBusy=1;thread_t t=THREAD_NULL;
-   if(kernel_thread_start_priority(beep_thread,0,31,&t)==KERN_SUCCESS){thread_deallocate(t);usb_printf("beep %u Hz %u ms started; beep 1 = result\n",hz,ms);}
+  else{beepEar=line[0]=='e';beepHz=hz;beepMs=ms;beepBusy=1;thread_t t=THREAD_NULL;
+   if(kernel_thread_start_priority(beep_thread,0,31,&t)==KERN_SUCCESS){thread_deallocate(t);usb_printf("%s %u Hz %u ms started; beep 1 = result\n",beepEar?"ear":"beep",hz,ms);}
    else{beepBusy=0;usb_printf("beep: no thread\n");}}
   usb_printf("audio busy=%u result=%d stage=%u status=%08x flags=%02x written=%u done=%u acdb=%u pmic=%08x pmicfail=%u\n",
    (unsigned)beepBusy,beepResult,a[0],a[1],a[2],a[3],a[4],a[5],a[6],a[7]);
@@ -762,7 +808,7 @@ static bool allocate(void)
   if(covered==0)first=physical;else if(physical!=first+covered)return false;
   covered+=(uint32_t)length;
  }
- if(first<0x20000000ULL||first>0x2e700000ULL-DMA_BYTES)return false;
+ if(first<0x12000000ULL||first>0x2e700000ULL-DMA_BYTES)return false;
  dmaVA=(volatile uint8_t *)dmaMemory->getBytesNoCopy();dmaPA=(uint32_t)first;
  return dmaVA!=0;
 }

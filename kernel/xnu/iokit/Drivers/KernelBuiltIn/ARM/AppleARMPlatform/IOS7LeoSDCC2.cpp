@@ -70,8 +70,9 @@ public:
  int bindLog(const struct ios7leo_sd_log_extent *,uint32_t,uint32_t,const uint8_t [16],ios7leo_sd_log_capability **);
  int writeLog(ios7leo_sd_log_capability *,uint32_t,const uint8_t [512]);
  static int slotRead(void *,uint64_t,uint8_t [512]);
- int slotOpen(const uint8_t *,const uint8_t *,uint32_t *,int *);
- int slotWrite(uint32_t,const uint8_t *);
+ int slotOpen(unsigned,const uint8_t *,const uint8_t *,uint32_t *,int *);
+ int slotWrite(unsigned,uint32_t,const uint8_t *);
+ int slotFetch(unsigned,uint32_t,uint8_t *);
  void speed(uint32_t [8]);
 };
 #define LEO_SD_AHEAD 32U
@@ -81,8 +82,10 @@ static uint32_t speedAheadHits,speedAheadFills,speedModes;
  * place. No directory or FAT sector is ever written. Guarded by the mutex. */
 #define LEO_SLOT_EXTENTS 256U
 static IOS7LeoSDCC2 *slotDevice;
-static struct fl32_extent slotExtents[LEO_SLOT_EXTENTS];
-static uint32_t slotCount,slotSectors;
+/* Two slots: 0 = USB push and HD2WIFI.CFG, 1 = HD2SAVE.BIN only. Separate, so
+ * that opening one can never redirect a write that is meant for the other. */
+static struct fl32_extent slotExtents[2][LEO_SLOT_EXTENTS];
+static uint32_t slotCount[2],slotSectors[2];
 OSDefineMetaClassAndStructors(IOS7LeoSDCC2,IOBlockStorageDevice)
 uint32_t IOS7LeoSDCC2::readMMIO(void *opaque,unsigned region,unsigned offset)
 {
@@ -404,29 +407,29 @@ int IOS7LeoSDCC2::writeLog(ios7leo_sd_log_capability *cap,uint32_t logical,const
 }
 int IOS7LeoSDCC2::slotRead(void *opaque,uint64_t lba,uint8_t out[512])
 {return leo_sd_read_sector(&((IOS7LeoSDCC2 *)opaque)->card,lba,out);}
-int IOS7LeoSDCC2::slotOpen(const uint8_t *dir,const uint8_t *name,uint32_t *sectors,int *detail)
+int IOS7LeoSDCC2::slotOpen(unsigned which,const uint8_t *dir,const uint8_t *name,uint32_t *sectors,int *detail)
 {
  struct fl32_work *work=(struct fl32_work *)IOMalloc(sizeof(*work));if(!work)return LEO_SD_NO_MEMORY;
  int result=LEO_SD_ARGUMENT;
  IOLockLock(mutex);
- slotCount=0;slotSectors=0;
+ slotCount[which]=0;slotSectors[which]=0;
  if(!initialized||card.faulted||card.rpc_uncertain)result=LEO_SD_FAULTED;
  else if(card.csd_write_protected)result=LEO_SD_WRITE_PROTECTED;
  else{
   struct fl32_io io={this,slotRead,card.sectors};struct fl32_limits limits={8192U,FL32_DIRECTORY_CAP,0};
-  uint32_t n=0,s=0;int located=fl32_locate_file(&io,&limits,work,dir,name,slotExtents,LEO_SLOT_EXTENTS,&n,&s);
+  uint32_t n=0,s=0;int located=fl32_locate_file(&io,&limits,work,dir,name,slotExtents[which],LEO_SLOT_EXTENTS,&n,&s);
   *detail=located;
-  if(located==FL32_OK){slotCount=n;slotSectors=s;result=LEO_SD_OK;}
+  if(located==FL32_OK){slotCount[which]=n;slotSectors[which]=s;result=LEO_SD_OK;}
  }
- *sectors=slotSectors;
+ *sectors=slotSectors[which];
  IOLockUnlock(mutex);IOFree(work,sizeof(*work));return result;
 }
-int IOS7LeoSDCC2::slotWrite(uint32_t logical,const uint8_t *bytes)
+int IOS7LeoSDCC2::slotWrite(unsigned which,uint32_t logical,const uint8_t *bytes)
 {
  uint64_t physical=0;int result=LEO_SD_ARGUMENT;uint8_t verified[512];
  IOLockLock(mutex);
  if(!initialized||card.faulted||card.rpc_uncertain){IOLockUnlock(mutex);return LEO_SD_FAULTED;}
- if(logical<slotSectors)for(unsigned i=0;i<slotCount;++i){const struct fl32_extent *e=slotExtents+i;
+ if(logical<slotSectors[which])for(unsigned i=0;i<slotCount[which];++i){const struct fl32_extent *e=slotExtents[which]+i;
   if(logical>=e->logical_lba&&logical-e->logical_lba<e->sectors){physical=e->physical_lba+(logical-e->logical_lba);result=LEO_SD_OK;break;}}
  if(result==LEO_SD_OK&&(!physical||physical>=card.sectors))result=LEO_SD_ARGUMENT;
  if(result==LEO_SD_OK&&aheadCount&&physical>=aheadBase&&physical-aheadBase<aheadCount)aheadCount=0;
@@ -435,16 +438,34 @@ int IOS7LeoSDCC2::slotWrite(uint32_t logical,const uint8_t *bytes)
  if(result==LEO_SD_OK)for(unsigned i=0;i<512;++i)if(verified[i]!=bytes[i]){result=LEO_SD_PROTOCOL;break;}
  IOLockUnlock(mutex);return result;
 }
+int IOS7LeoSDCC2::slotFetch(unsigned which,uint32_t logical,uint8_t *bytes)
+{
+ int result=LEO_SD_ARGUMENT;
+ IOLockLock(mutex);
+ if(!initialized||card.faulted||card.rpc_uncertain)result=LEO_SD_FAULTED;
+ else if(logical<slotSectors[which])for(unsigned i=0;i<slotCount[which];++i){const struct fl32_extent *e=slotExtents[which]+i;
+  if(logical>=e->logical_lba&&logical-e->logical_lba<e->sectors){result=leo_sd_read_sector(&card,e->physical_lba+(logical-e->logical_lba),bytes);break;}}
+ IOLockUnlock(mutex);return result;
+}
+/* HD2SAVE.BIN for sysctl kern.leosave (bsd/kern/kern_exec.c): 0 open, 1 read, 2 write. */
+extern "C" int ios6leo_save_io(unsigned op,uint32_t sector,uint8_t *bytes,uint32_t *sectors)
+{
+ static const uint8_t name[11]={'H','D','2','S','A','V','E',' ','B','I','N'};int detail=0;
+ if(!slotDevice||!bytes||!sectors)return LEO_SD_ARGUMENT;
+ if(op==0){if(slotSectors[1]){*sectors=slotSectors[1];return LEO_SD_OK;}return slotDevice->slotOpen(1,0,name,sectors,&detail);}
+ *sectors=slotSectors[1];
+ return op==1?slotDevice->slotFetch(1,sector,bytes):op==2?slotDevice->slotWrite(1,sector,bytes):LEO_SD_ARGUMENT;
+}
 extern "C" int ios6leo_sd_slot_open(const uint8_t *dir,const uint8_t *name,uint32_t *sectors,int *detail)
 {
  if(sectors)*sectors=0;if(detail)*detail=0;
  if(!slotDevice||!name||!sectors||!detail)return LEO_SD_ARGUMENT;
- return slotDevice->slotOpen(dir,name,sectors,detail);
+ return slotDevice->slotOpen(0,dir,name,sectors,detail);
 }
 extern "C" int ios6leo_sd_slot_write(uint32_t logical,const uint8_t *bytes)
 {
  if(!slotDevice||!bytes)return LEO_SD_ARGUMENT;
- return slotDevice->slotWrite(logical,bytes);
+ return slotDevice->slotWrite(0,logical,bytes);
 }
 extern "C" int ios7leo_sd_log_describe(void *service,struct ios7leo_sd_log_info *info)
 {

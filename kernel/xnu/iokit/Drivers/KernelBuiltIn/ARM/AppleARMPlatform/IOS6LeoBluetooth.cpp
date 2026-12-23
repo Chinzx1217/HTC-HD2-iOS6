@@ -1,7 +1,7 @@
 #if defined(BOARD_CONFIG_QSD8250_LEO)
 /*
  * HTC HD2 (QSD8250) BCM4329 Bluetooth core: UART1DM bring-up, chip power, a
- * polled HCI self-test (ios6leo_bt_selftest(), USB debug monitor, thread
+ * polled chip test (ios6leo_bt_test(), USB debug monitor `bt`, thread
  * context) and, in the second half of the file, the transport driver for the
  * stock BTServer / BlueTool. Nothing is registered or started at boot unless
  * boot-arg leo_bt=1 is set.
@@ -28,8 +28,19 @@
  *    +0x20 (16..42). Same masked IRQ-off update the Wi-Fi driver uses for
  *    GPIO 129 in OUT_6.
  *
- * Every wait is bounded. The chip is powered off and the UART clock released
- * again before returning.
+ *  - The modem answers PCOM 37 for some of these pins with status 5 (function
+ *    returned false). config_gpio_table() in gpio.c drops the result, so a
+ *    refusal is logged and never fatal here either. The same goes for the
+ *    clock calls (clock-wince.c drops those results too), except that no UART
+ *    register is touched while the clock gate itself reads as closed:
+ *    GLBL_CLK_ENA 0xA8600000 bit 17 (clock-wince.c msm_clock_parameters).
+ *  - Wi-Fi shares the chip, not the lines: its GPIOs are 129 (shutdown) and
+ *    152 (interrupt), its clock is SDCC1. Nothing here writes those; GPIO 128
+ *    and 146 sit in the same shadow register as 129, hence the masked update
+ *    with interrupts off.
+ *
+ * Every wait is bounded. The chip test powers the Bluetooth part off and
+ * releases the UART clock again before returning.
  */
 extern "C" {
 #include <sys/param.h>
@@ -65,13 +76,13 @@ enum{CR_RX_EN=0x01,CR_RX_DIS=0x02,CR_TX_EN=0x04,CR_TX_DIS=0x08,CR_RESET_RX=0x10,
  CR_RESET_BREAK=0x40,CR_RESET_CTS=0x70,CR_RESET_STALE=0x80,CR_RFR_LOW=0xd0,CR_CLEAR_TX_READY=0x300,
  CR_STALE_ENABLE=0x500,CR_STALE_DISABLE=0x600};
 enum{PIN_RTS=43,PIN_CTS=44,PIN_RX=45,PIN_TX=46,PIN_CHIP_WAKE=57,PIN_HOST_WAKE=37,PIN_SHUTDOWN_N=128,PIN_RESET_N=146};
-enum{PCOM_TLMM=37,PCOM_CLK_ENABLE=50,PCOM_CLK_DISABLE=51,PCOM_CLK_SPEED=58,AMSS_UART1DM_CLK=78};
+enum{PCOM_TLMM=37,PCOM_CLK_ENABLE=50,PCOM_CLK_DISABLE=51,PCOM_CLK_SPEED=58,PCOM_CLK_KHZ=67,AMSS_UART1DM_CLK=78};
 
-static IOMemoryDescriptor *btDevice[3];static IOMemoryMap *btMap[3];
-static volatile uint32_t *btReg[3]; /* 0 UART1DM, 1 GPIO1, 2 GPIO2 */
+static IOMemoryDescriptor *btDevice[4];static IOMemoryMap *btMap[4];
+static volatile uint32_t *btReg[4]; /* 0 UART1DM, 1 GPIO1, 2 GPIO2, 3 clock control (only read) */
 static volatile UInt32 btBusy;
 static uint32_t rxTaken,rxOverruns;
-static uint8_t rxRaw[96];static unsigned rxHave;
+static uint8_t rxRaw[320];static unsigned rxHave; /* holds one whole HCI event */
 
 static uint32_t rd(unsigned i,unsigned off){__asm__ __volatile__("dsb sy":::"memory");uint32_t v=btReg[i][off/4];__asm__ __volatile__("dsb sy":::"memory");return v;}
 static void wr(unsigned i,unsigned off,uint32_t v){btReg[i][off/4]=v;__asm__ __volatile__("dsb sy":::"memory");}
@@ -80,8 +91,8 @@ static void masked(unsigned off,uint32_t bit,int on){
 }
 static uint64_t now(void){uint64_t ns=0;(absolutetime_to_nanoseconds)(mach_absolute_time(),&ns);return ns;}
 static bool map_hw(void){
- const uint32_t physical[3]={0xa0200000U,0xa9000000U,0xa9100000U};
- for(unsigned i=0;i<3;i++){
+ const uint32_t physical[4]={0xa0200000U,0xa9000000U,0xa9100000U,0xa8600000U};
+ for(unsigned i=0;i<4;i++){
   if(btReg[i])continue;
   btDevice[i]=IOMemoryDescriptor::withPhysicalAddress(physical[i],4096,kIODirectionInOut);
   btMap[i]=btDevice[i]?btDevice[i]->map(kIOMapInhibitCache):0;
@@ -94,7 +105,8 @@ static void pin(unsigned gpio,int level){
  unsigned out=gpio>=122?0x814U:0x804U;uint32_t bit=1U<<(gpio-(gpio>=122?122U:43U));
  masked(out,bit,level);masked(out+0x20U,bit,1);
 }
-static unsigned latch(unsigned gpio){return (rd(1,gpio>=122?0x814U:0x804U)>>(gpio-(gpio>=122?122U:43U)))&1U;}
+/* What the pin really reads (GPIO_IN_2 +0x54, GPIO_IN_6 +0x64). */
+static unsigned level(unsigned gpio){return (rd(1,gpio>=122?0x864U:0x854U)>>(gpio-(gpio>=122?122U:43U)))&1U;}
 static unsigned host_wake(void){return (rd(2,0xc20)>>(PIN_HOST_WAKE-16U))&1U;}
 static uint32_t cfg(unsigned gpio,unsigned fn,unsigned out,unsigned pull,unsigned drive){return (gpio<<4)|fn|(out<<14)|(pull<<15)|(drive<<17);}
 static int pcom(uint32_t cmd,uint32_t a,uint32_t b,uint32_t *status){return ios6leo_proc_comm(cmd,&a,&b,status);}
@@ -154,10 +166,11 @@ static void uart_poll(void){
 }
 static void rx_flush(void){for(unsigned n=0;n<4;n++){uart_poll();rxHave=0;}}
 /* One H4 event (04, code, length, parameters). Bytes before the 04 are counted
- * as junk and dropped. Returns its length, 0 on timeout. */
+ * as junk and dropped. Returns its length, 0 on timeout. Polls without sleeping
+ * while bytes are arriving, so the receive FIFO cannot run over. */
 static unsigned rx_event(uint8_t *event,unsigned cap,unsigned timeout_ms,unsigned *junk){
- uint64_t start=now(),limit=(uint64_t)timeout_ms*1000000ULL;
- for(unsigned n=0;n<timeout_ms+8U;n++){
+ uint64_t start=now(),limit=(uint64_t)timeout_ms*1000000ULL;unsigned seen=0,quiet=0;
+ for(unsigned n=0;n<timeout_ms+4000U;n++){
   uart_poll();
   unsigned skip=0;while(skip<rxHave&&rxRaw[skip]!=0x04)skip++;
   if(skip){*junk+=skip;for(unsigned i=skip;i<rxHave;i++)rxRaw[i-skip]=rxRaw[i];rxHave-=skip;}
@@ -168,79 +181,303 @@ static unsigned rx_event(uint8_t *event,unsigned cap,unsigned timeout_ms,unsigne
    rxHave-=length;return copy;
   }
   if(now()-start>=limit)break;
-  IOSleep(1);
+  if(rxHave!=seen){seen=rxHave;quiet=0;}
+  if((rxHave||n<30U)&&quiet<100U){quiet++;IODelay(100);}else IOSleep(1);
  }
  return 0;
 }
 
 /* ---- chip power ---- */
+/* config_gpio_table() reports a refused pin and goes on; so does this. Returns a
+ * bit per refused pin (table order), status = the last refusal. */
 static int pins_config(uint32_t *status){
+ int refused=0;*status=0;
  const uint32_t table[8]={cfg(PIN_RTS,2,1,3,3),cfg(PIN_CTS,2,0,3,3),cfg(PIN_RX,2,0,3,3),cfg(PIN_TX,2,1,3,3),
   cfg(PIN_RESET_N,0,1,1,1),cfg(PIN_SHUTDOWN_N,0,1,1,1),cfg(PIN_CHIP_WAKE,0,1,1,1),cfg(PIN_HOST_WAKE,0,0,1,1)};
- for(unsigned i=0;i<8;i++){int r=pcom(PCOM_TLMM,table[i],0,status);if(r)return r;}
- return 0;
+ for(unsigned i=0;i<8;i++){
+  uint32_t answer=0;int r=pcom(PCOM_TLMM,table[i],0,&answer);
+  if(r){refused|=1<<i;*status=answer;IOLog("leo-bt: GPIO %u config %05x refused r=%d status=%u\n",(unsigned)(table[i]>>4)&0x3ffU,(unsigned)table[i],r,(unsigned)answer);}
+ }
+ return refused;
 }
 static void chip_power(int on){
  if(on){pin(PIN_CHIP_WAKE,1);pin(PIN_RESET_N,1);pin(PIN_SHUTDOWN_N,1);}
  else{pin(PIN_SHUTDOWN_N,0);pin(PIN_RESET_N,0);pin(PIN_CHIP_WAKE,0);}
 }
+/* UART1DM clock on at a speed index of clock-wince.c, clk_enable then
+ * clk_set_rate as msm_hs_init_clk_locked() does. What the modem says is only
+ * logged; what counts is the clock gate. False: gate closed, keep off the UART. */
+static bool clock_gate(void){return (rd(3,0)>>17)&1U;}
+static bool clock_on(uint32_t speed,int *enabled,int *rated){
+ uint32_t status=0;
+ *enabled=pcom(PCOM_CLK_ENABLE,AMSS_UART1DM_CLK,0,&status);
+ if(*enabled)IOLog("leo-bt: UART1DM clock enable refused r=%d status=%u\n",*enabled,(unsigned)status);
+ *rated=pcom(PCOM_CLK_SPEED,AMSS_UART1DM_CLK,speed,&status);
+ if(*rated)IOLog("leo-bt: UART1DM clock speed %u refused r=%d status=%u\n",(unsigned)speed,*rated,(unsigned)status);
+ return !*enabled||clock_gate();
+}
+static void clock_off(void){uint32_t status=0;(void)pcom(PCOM_CLK_DISABLE,AMSS_UART1DM_CLK,0,&status);}
 
+/* ---- chip test ---- */
+#if __has_include("IOS6LeoBluetoothPayload.inc")
+#include "IOS6LeoBluetoothPayload.inc"   /* bcm4329.hcd: records of opcode, length, data */
+#define LEO_BT_PATCH_BYTES ((unsigned)sizeof(leo_bt_patch))
+#else
+static const unsigned char leo_bt_patch[1]={0};
+#define LEO_BT_PATCH_BYTES 0U
+#endif
+typedef void (*BtEmit)(const char *);
+static char btLine[320];static BtEmit btEmit;static uint8_t btEvent[260],btCommand[260];
+static unsigned btEventLen;static uint8_t btHciStatus;
+static Report line(const char *start){Report r={btLine,sizeof(btLine),0};btLine[0]=0;put(&r,start);return r;}
+static void say(Report *r){put(r,"\n");btEmit(btLine);}
 static void dump(Report *r,const uint8_t *bytes,unsigned count){for(unsigned i=0;i<count;i++){put(r," ");hex(r,bytes[i],2);}}
-/* Send one HCI command, report the reply. 0 = Command Complete for this
- * opcode with status 0; 1 = no complete event; 2 = some other answer. */
-static int exchange(Report *r,const char *name,const uint8_t *command,unsigned count,uint8_t *event,unsigned cap,unsigned *length,int *tx){
- unsigned junk=0;rx_flush();*length=0;
- *tx=uart_tx(command,count);
- put(r,"bt: ");put(r,name);field(r," tx=",*tx);
- if(*tx){put(r,"\n");return 1;}
- *length=rx_event(event,cap,1000,&junk);
- field(r," rx=",(int)*length);field(r," junk=",(int)junk);field(r," pending=",(int)rxHave);put(r,":");dump(r,event,*length);
- if(!*length){put(r," (raw");dump(r,rxRaw,rxHave);put(r,")\n");return 1;}
- put(r,"\n");
- return (*length>=7&&event[1]==0x0e&&event[4]==command[1]&&event[5]==command[2]&&event[6]==0)?0:2;
+/* One HCI command and its answer. 0 = Command Complete or Command Status for
+ * this opcode with status 0, 1 = no answer, 2 = answer with an error status
+ * (btHciStatus), 3 = the transmitter is stuck. Other events are passed over. */
+static int hci(const uint8_t *command,unsigned count,unsigned timeout_ms){
+ unsigned junk=0;uint64_t start=now();
+ rx_flush();btEventLen=0;btHciStatus=0;
+ if(uart_tx(command,count))return 3;
+ for(unsigned n=0;n<64U;n++){
+  uint64_t spent=(now()-start)/1000000ULL;
+  if(spent>=timeout_ms)break;
+  btEventLen=rx_event(btEvent,sizeof(btEvent),timeout_ms-(unsigned)spent,&junk);
+  if(!btEventLen)break;
+  if(btEventLen>=7&&btEvent[1]==0x0e&&btEvent[4]==command[1]&&btEvent[5]==command[2]){btHciStatus=btEvent[6];return btHciStatus?2:0;}
+  if(btEventLen>=7&&btEvent[1]==0x0f&&btEvent[5]==command[1]&&btEvent[6]==command[2]){btHciStatus=btEvent[3];return btHciStatus?2:0;}
+ }
+ return 1;
+}
+static void verdict(Report *r,int answer){
+ if(!answer)put(r," ok");
+ else if(answer==1){put(r," NO ANSWER (raw");dump(r,rxRaw,rxHave<16U?rxHave:16U);put(r,")");}
+ else if(answer==2){put(r," ERROR status ");hex(r,btHciStatus,2);}
+ else put(r," TRANSMITTER STUCK");
+}
+static void line_levels(Report *r){
+ field(r," rts=",(int)level(PIN_RTS));field(r," cts=",(int)level(PIN_CTS));field(r," rx=",(int)level(PIN_RX));field(r," tx=",(int)level(PIN_TX));
+ field(r," wake=",(int)level(PIN_CHIP_WAKE));field(r," shutdown_n=",(int)level(PIN_SHUTDOWN_N));field(r," reset_n=",(int)level(PIN_RESET_N));
+ field(r," host_wake=",(int)host_wake());
+}
+/* MR2 bit 7: the transmitter feeds the receiver inside the UART. Shows that the
+ * UART and its clock work before the chip is involved; the time that 32 bytes
+ * take is the real baud rate. */
+static unsigned loopback(unsigned *us){
+ uint8_t bytes[32];unsigned same=0;
+ for(unsigned i=0;i<32;i++)bytes[i]=(uint8_t)(0x55U^(i*7U));
+ wr(0,U_MR2,0xb4);rx_flush();
+ uint64_t start=now();
+ wr(0,U_NCF_TX,32);wr(0,U_CR,CR_CLEAR_TX_READY);
+ for(unsigned i=0;i<32;i+=4){
+  uint32_t word=(uint32_t)bytes[i]|((uint32_t)bytes[i+1]<<8)|((uint32_t)bytes[i+2]<<16)|((uint32_t)bytes[i+3]<<24);
+  if(!wait_sr(SR_TXRDY))break;
+  wr(0,U_TF,word);
+ }
+ for(unsigned n=0;n<10000U&&!(rd(0,U_SR)&SR_TXEMT);n++){uart_poll();IODelay(10);}
+ *us=(unsigned)((now()-start)/1000ULL);
+ for(unsigned n=0;n<100U&&rxHave<32U;n++){uart_poll();IODelay(100);}
+ for(unsigned i=0;i<32&&i<rxHave;i++)if(rxRaw[i]==bytes[i])same++;
+ wr(0,U_MR2,0x34);wr(0,U_CR,CR_RESET_RX);wr(0,U_CR,CR_RESET_ERR);wr(0,U_CR,CR_RX_EN);rx_arm();rxHave=0;
+ return same;
+}
+static int version(const char *when){
+ static const uint8_t readVersion[4]={0x01,0x01,0x10,0x00};
+ int answer=hci(readVersion,4,1000);Report r=line(when);verdict(&r,answer);
+ if(!answer&&btEventLen>=15){
+  field(&r," hci=",btEvent[7]);put(&r," rev=");hex(&r,(uint32_t)btEvent[8]|((uint32_t)btEvent[9]<<8),4);field(&r," lmp=",btEvent[10]);
+  field(&r," manufacturer=",(int)((uint32_t)btEvent[11]|((uint32_t)btEvent[12]<<8)));
+  put(&r," lmp_subversion=");hex(&r,(uint32_t)btEvent[13]|((uint32_t)btEvent[14]<<8),4);
+  put(&r,btEvent[13]==0x17&&btEvent[14]==0x42?" (BCM4329B1)":" (not 4217: BlueTool has no firmware for it)");
+ }
+ say(&r);
+ return answer?answer:btEventLen>=15?0:2;
+}
+/* Same order as brcm_patchram_plus.c: Download Minidriver, 50 ms, every record
+ * of the .hcd as a command with its answer awaited, then (caller) HCI Reset. */
+static int patch_download(void){
+ static const uint8_t minidriver[4]={0x01,0x2e,0xfc,0x00};
+ unsigned total=0,done=0;uint64_t start=now();
+ for(unsigned at=0;at+3U<=LEO_BT_PATCH_BYTES;at+=3U+leo_bt_patch[at+2])total++;
+ int answer=hci(minidriver,4,1000);
+ if(answer){Report r=line("bt 7 patch: minidriver");verdict(&r,answer);say(&r);return answer;}
+ IOSleep(50);
+ for(unsigned at=0;at+3U<=LEO_BT_PATCH_BYTES;){
+  unsigned size=3U+leo_bt_patch[at+2];
+  if(at+size>LEO_BT_PATCH_BYTES){answer=2;break;}
+  btCommand[0]=0x01;for(unsigned i=0;i<size;i++)btCommand[1+i]=leo_bt_patch[at+i];
+  answer=hci(btCommand,1U+size,1000);if(answer)break;
+  at+=size;done++;
+  if(now()-start>30000000000ULL){answer=1;break;}
+ }
+ Report r=line("bt 7 patch:");field(&r," ",(int)done);field(&r," of ",(int)total);field(&r," records, ",(int)LEO_BT_PATCH_BYTES);
+ field(&r," bytes, ",(int)((now()-start)/1000000ULL));put(&r," ms");verdict(&r,answer);say(&r);
+ return answer;
+}
+static int hci_reset(const char *when,unsigned tries){
+ static const uint8_t reset[4]={0x01,0x03,0x0c,0x00};int answer=1;unsigned n=0;
+ while(n<tries&&answer==1){n++;answer=hci(reset,4,1000);}
+ Report r=line(when);verdict(&r,answer);field(&r," tries=",(int)n);say(&r);
+ return answer;
+}
+static void show_name(const uint8_t *name,Report *r){
+ char text[41];unsigned n=0;
+ while(n<40U&&name[n]>=0x20&&name[n]<0x7f){text[n]=(char)name[n];n++;}
+ text[n]=0;put(r," \"");put(r,text);put(r,"\"");
+}
+/* General inquiry, 8 x 1.28 s, then the names of up to four audio devices.
+ * Prints only the end of each address. */
+static int scan(void){
+ static const uint8_t rssiMode[5]={0x01,0x45,0x0c,0x01,0x01},inquiry[9]={0x01,0x01,0x04,0x05,0x33,0x8b,0x9e,0x08,0x00};
+ static struct{uint8_t address[6],repetition,clock[2],audio;}found[16];unsigned count=0,junk=0,ended=0;
+ (void)hci(rssiMode,5,1000);                /* an error only means results without RSSI */
+ int answer=hci(inquiry,9,1000);
+ {Report r=line("bt 11 search");verdict(&r,answer);say(&r);}
+ if(answer)return answer;
+ uint64_t start=now();
+ while(!ended&&now()-start<14000000000ULL){
+  unsigned length=rx_event(btEvent,sizeof(btEvent),1000,&junk);
+  if(!length)continue;
+  uint8_t code=btEvent[1];
+  if(code==0x01){ended=1;break;}
+  if(code!=0x02&&code!=0x22)continue;
+  unsigned number=btEvent[3],after=4U+number*(code==0x02?9U:8U); /* address 6, repetition 1, reserved 2 or 1 */
+  if(!number||length<4U+number*14U)continue;
+  for(unsigned i=0;i<number;i++){
+   const uint8_t *address=btEvent+4U+6U*i,*cod=btEvent+after+3U*i,*clock=btEvent+after+3U*number+2U*i;unsigned k=0;
+   for(;k<count;k++){unsigned same=0;while(same<6U&&found[k].address[same]==address[same])same++;if(same==6U)break;}
+   if(k<count||count==16U)continue;
+   for(unsigned b=0;b<6U;b++)found[count].address[b]=address[b];
+   found[count].repetition=btEvent[4U+6U*number+i];found[count].clock[0]=clock[0];found[count].clock[1]=clock[1];
+   found[count].audio=(cod[1]&0x1fU)==0x04U;count++;
+   Report r=line("bt 11 device ..:");hex(&r,address[1],2);put(&r,":");hex(&r,address[0],2);
+   put(&r," class=");hex(&r,((uint32_t)cod[2]<<16)|((uint32_t)cod[1]<<8)|cod[0],6);
+   if(code==0x22)field(&r," rssi=",(int)(int8_t)btEvent[after+5U*number+i]);
+   if((cod[1]&0x1fU)==0x04U)put(&r," AUDIO");
+   say(&r);
+  }
+ }
+ if(!ended){static const uint8_t cancel[4]={0x01,0x02,0x04,0x00};(void)hci(cancel,4,1000);}
+ for(unsigned k=0,asked=0;k<count&&asked<4U;k++){
+  if(!found[k].audio)continue;
+  asked++;
+  uint8_t request[14]={0x01,0x19,0x04,0x0a};
+  for(unsigned b=0;b<6U;b++)request[4+b]=found[k].address[b];
+  request[10]=found[k].repetition;request[11]=0;request[12]=found[k].clock[0];request[13]=(uint8_t)(found[k].clock[1]|0x80U);
+  Report r=line("bt 11 name ..:");hex(&r,found[k].address[1],2);put(&r,":");hex(&r,found[k].address[0],2);
+  int asking=hci(request,14,1000);
+  if(!asking){
+   uint64_t begin=now();bool got=false;
+   while(!got&&now()-begin<8000000000ULL){
+    unsigned length=rx_event(btEvent,sizeof(btEvent),1000,&junk);
+    if(length>=12U&&btEvent[1]==0x07){got=true;if(btEvent[3]){put(&r," status ");hex(&r,btEvent[3],2);}else show_name(btEvent+10,&r);}
+   }
+   if(!got)put(&r," no answer");
+  }else verdict(&r,asking);
+  say(&r);
+ }
+ Report r=line("bt 11 search done, devices=");dec(&r,(int)count);if(!ended)put(&r," (no end event)");say(&r);
+ return ended?0:1;
 }
 
-extern "C" int ios6leo_bt_selftest(char *out,unsigned cap){
- static const uint8_t hciReset[4]={0x01,0x03,0x0c,0x00},hciVersion[4]={0x01,0x01,0x10,0x00};
- if(!out||cap<2)return -1;
- Report r={out,cap,0};out[0]=0;
- if(!OSCompareAndSwap(0,1,&btBusy)){put(&r,"bt: port in use (self-test running or Bluetooth driver has it open)\n");return -1;}
- int result=0,tx=0,answer=1;uint32_t status=0;uint8_t event[48];unsigned length=0;bool clock=false,touched=false;
- if(!map_hw()){put(&r,"bt: register mapping failed\n");result=-2;goto done;}
- if(!ios6leo_proc_comm_init()){put(&r,"bt: proc_comm broker not ready\n");result=-3;goto done;}
- put(&r,"bt: before reset_n=");dec(&r,(int)latch(PIN_RESET_N));put(&r," shutdown_n=");dec(&r,(int)latch(PIN_SHUTDOWN_N));
- put(&r," wake=");dec(&r,(int)latch(PIN_CHIP_WAKE));put(&r," host_wake=");dec(&r,(int)host_wake());put(&r,"\n");
- touched=true;chip_power(0);                      /* known state: held in reset while the pins are set up */
- result=pins_config(&status);
- field(&r,"bt: tlmm=",result);put(&r," status=");hex(&r,status,8);put(&r,"\n");
- if(result){result=-4;goto done;}
- result=pcom(PCOM_CLK_SPEED,AMSS_UART1DM_CLK,2,&status);
- field(&r,"bt: clock speed=",result);put(&r," status=");hex(&r,status,8);
- if(!result){result=pcom(PCOM_CLK_ENABLE,AMSS_UART1DM_CLK,0,&status);field(&r," enable=",result);put(&r," status=");hex(&r,status,8);clock=!result;}
- put(&r,"\n");
- if(result){result=-5;goto done;}
- uart_init();rxOverruns=0;rxHave=0;
- IOSleep(20);chip_power(1);IOSleep(200);   /* reset low 20 ms, then let the ROM start */
- put(&r,"bt: powered sr=");hex(&r,rd(0,U_SR),2);put(&r," isr=");hex(&r,rd(0,U_ISR),2);
- put(&r," cts=");dec(&r,(rd(0,U_ISR)&ISR_CTS)?1:0);put(&r," host_wake=");dec(&r,(int)host_wake());put(&r,"\n");
- for(unsigned attempt=0;attempt<2&&answer==1;attempt++){
-  answer=exchange(&r,"reset",hciReset,sizeof(hciReset),event,sizeof(event),&length,&tx);
-  if(tx)break;
+extern "C" int ios6leo_bt_test(BtEmit emit,unsigned mode){
+ if(!emit)return -1;
+ if(!OSCompareAndSwap(0,1,&btBusy)){emit("bt: port in use (test running, or the Bluetooth driver has it open)\n");return -1;}
+ btEmit=emit;
+ int result=0,answer=0,enabled=0,rated=0,refused=0;uint32_t status=0;bool clock=false,touched=false;unsigned us=0,same=0;
+ if(!map_hw()){Report r=line("bt 1 register mapping FAILED");say(&r);result=-2;goto done;}
+ if(!ios6leo_proc_comm_init()){Report r=line("bt 1 modem mailbox NOT READY");say(&r);result=-3;goto done;}
+ {Report r=line("bt 1 pins before:");line_levels(&r);say(&r);}
+
+ touched=true;chip_power(0);                      /* held in reset while the pins are set up */
+ refused=pins_config(&status);
+ {
+  static const uint8_t number[8]={PIN_RTS,PIN_CTS,PIN_RX,PIN_TX,PIN_RESET_N,PIN_SHUTDOWN_N,PIN_CHIP_WAKE,PIN_HOST_WAKE};
+  Report r=line("bt 2 pin setup:");
+  if(!refused)put(&r," ok");
+  else{put(&r," refused for GPIO");for(unsigned i=0;i<8;i++)if((refused>>i)&1)field(&r," ",number[i]);field(&r,", status ",(int)status);put(&r,", going on like Linux");}
+  say(&r);
  }
- if(tx){result=-6;goto done;}
- if(answer){result=answer==1?-7:-8;goto done;}
- answer=exchange(&r,"version",hciVersion,sizeof(hciVersion),event,sizeof(event),&length,&tx);
- if(tx){result=-6;goto done;}
- if(answer||length<15){result=answer==1?-9:-10;goto done;}
- put(&r,"bt: hci=");dec(&r,event[7]);put(&r," rev=");hex(&r,(uint32_t)event[8]|((uint32_t)event[9]<<8),4);
- put(&r," lmp=");dec(&r,event[10]);put(&r," manufacturer=");hex(&r,(uint32_t)event[11]|((uint32_t)event[12]<<8),4);
- put(&r," lmp_subversion=");hex(&r,(uint32_t)event[13]|((uint32_t)event[14]<<8),4);put(&r,"\n");
+
+ clock=clock_on(2,&enabled,&rated);
+ {
+  uint32_t a=AMSS_UART1DM_CLK,b=0;int khz=ios6leo_proc_comm(PCOM_CLK_KHZ,&a,&b,&status);
+  Report r=line("bt 3 uart clock:");field(&r," enable=",enabled);field(&r," speed=",rated);field(&r," gate=",clock_gate());
+  if(!khz)field(&r," kHz=",(int)a);
+  if(!clock)put(&r," CLOSED, stop");
+  say(&r);
+ }
+ if(!clock){clock_off();result=-5;goto done;}
+ uart_init();rxOverruns=0;rxHave=0;
+ {
+  uint64_t t=now();for(unsigned i=0;i<10;i++)IOSleep(1);
+  unsigned nap=(unsigned)((now()-t)/10000ULL);
+  same=loopback(&us);
+  Report r=line("bt 4 uart loopback:");field(&r," ",(int)same);put(&r," of 32 bytes");
+  if(us){field(&r,", ",(int)us);field(&r," us = ",(int)(320000000U/us));put(&r," baud (want about 115200)");}
+  field(&r,", 1 ms sleep = ",(int)nap);put(&r," us");say(&r);     /* no verdict: the chip decides */
+ }
+
+ for(unsigned way=0;way<2;way++){
+  /* 0: rfkill order, reset released, then the regulator on.
+   * 1: regulator on, then a 100 ms reset pulse, as Apple's boot script does. */
+  chip_power(0);IOSleep(50);
+  if(!way)chip_power(1);
+  else{pin(PIN_CHIP_WAKE,1);pin(PIN_RESET_N,0);pin(PIN_SHUTDOWN_N,1);IOSleep(100);pin(PIN_RESET_N,1);}
+  IOSleep(200);
+  Report r=line(way?"bt 5 chip on (second way):":"bt 5 chip on:");line_levels(&r);say(&r);
+  answer=hci_reset("bt 6 hci reset:",way?3:2);
+  if(answer!=1)break;
+ }
+ if(answer){result=answer==3?-6:answer==1?-7:-8;goto done;}
+ if(version("bt 6 version:")){result=-9;goto done;}
+ {
+  static const uint8_t readAddress[4]={0x01,0x09,0x10,0x00};
+  answer=hci(readAddress,4,1000);Report r=line("bt 6 address:");verdict(&r,answer);
+  if(!answer&&btEventLen>=13){put(&r," ");for(unsigned i=12;i>=10;i--){hex(&r,btEvent[i],2);put(&r,":");}put(&r,"..:..:..");}
+  say(&r);                                          /* factory default 43:29:b1 until the host writes one */
+ }
+
+ if(!(mode&1U)&&LEO_BT_PATCH_BYTES){
+  answer=patch_download();if(answer){result=-11;goto done;}
+  IOSleep(200);
+  if(hci_reset("bt 8 hci reset after patch:",3)||version("bt 8 version:")){result=-12;goto done;}
+ }else{Report r=line("bt 7 patch: skipped");say(&r);}
+ {
+  static const uint8_t readName[4]={0x01,0x14,0x0c,0x00};
+  answer=hci(readName,4,1000);Report r=line("bt 9 name:");verdict(&r,answer);
+  if(!answer&&btEventLen>=20)show_name(btEvent+7,&r);
+  say(&r);
+ }
+ {
+  /* The rate BTServer uses (transport-speed 921600): Update Baud Rate, answer
+   * at the old rate, then clock index 4 (14.7456 MHz) and CSR 0xff. */
+  static const uint8_t fast[10]={0x01,0x18,0xfc,0x06,0x00,0x00,0x00,0x10,0x0e,0x00},readName[4]={0x01,0x14,0x0c,0x00};unsigned good=0;
+  answer=hci(fast,10,1000);
+  if(!answer){
+   int r=pcom(PCOM_CLK_SPEED,AMSS_UART1DM_CLK,4,&status);
+   if(r)IOLog("leo-bt: UART1DM clock speed 4 refused r=%d status=%u\n",r,(unsigned)status);
+   wr(0,U_CSR,0xff);wr(0,U_MR1,48U|0x80U);IOSleep(20);     /* receiver holds the chip off when its FIFO fills */
+   for(unsigned i=0;i<5U;i++){answer=hci(readName,4,500);if(!answer)good++;}
+  }
+  Report r=line("bt 10 921600 baud:");field(&r," ",(int)good);put(&r," of 5 answers");if(good<5U)verdict(&r,answer);say(&r);
+  if(good<5U){result=-13;goto done;}
+ }
+ if((mode&2U)&&scan())result=-14;
 done:
  if(btReg[0]&&btReg[1]){
   if(touched)chip_power(0);
-  if(clock){uart_off();(void)pcom(PCOM_CLK_DISABLE,AMSS_UART1DM_CLK,0,&status);}
+  if(clock){
+   /* Chip off, inside the UART only: how much the transmitter takes in one go.
+    * Decides how often the driver must feed it. Last, as it leaves the FIFO full. */
+   unsigned words=0;uart_init();wr(0,U_MR2,0xb4);wr(0,U_NCF_TX,2048);wr(0,U_CR,CR_CLEAR_TX_READY);
+   while(words<512U&&(rd(0,U_SR)&SR_TXRDY)){wr(0,U_TF,0x55555555U);words++;}
+   Report r=line("bt transmit fifo:");field(&r," ",(int)(words*4U));put(&r," bytes");say(&r);
+   uart_off();clock_off();
+  }
  }
- field(&r,"bt: overruns=",(int)rxOverruns);field(&r," result=",result);put(&r,"\n");
+ {Report r=line("bt off, overruns=");dec(&r,(int)rxOverruns);say(&r);}
+ IOLog("leo-bt: chip test result=%d\n",result);
  OSCompareAndSwap(1,0,&btBusy);
  return result;
 }
@@ -259,8 +496,11 @@ done:
  *    termios, select/kqueue). BTServer access()es cu.bluetooth first, then
  *    uart.bluetooth; it uses tcgetattr/cfsetspeed/cfmakeraw/tcsetattr and
  *    ioctl 0x80045402 (IOSSIOSPEED, _IOW('T',2,speed_t)).
- *  - kernel control "com.apple.uart.bluetooth", SOCK_STREAM: BlueTool's
- *    default device (socket(PF_SYSTEM,SOCK_STREAM,SYSPROTO_CONTROL), ioctl
+ *  - kernel control "com.apple.uart.bluetooth", SOCK_STREAM: the data path of
+ *    BlueTool and of BTServer (its "POSIX" driver; cu.bluetooth is only
+ *    access()ed). BTServer takes "transport-encoding" for the framing, 3 = H4BC
+ *    (H4, Broadcom sleep over btwake) when the property is missing. Opened
+ *    with (socket(PF_SYSTEM,SOCK_STREAM,SYSPROTO_CONTROL), ioctl
  *    CTLIOCGINFO, connect with sc_unit 0). Its only two socket options, level
  *    SYSPROTO_CONTROL (2): getsockopt 0x402c7413 (the TIOCGETA number) reads
  *    a 44-byte struct termios, setsockopt 0x802c7414 (TIOCSETA) writes one
@@ -380,19 +620,21 @@ static void rx_push(uint8_t b){btRx->data[btRx->head&(BT_RING-1U)]=b;btRx->head+
 static bool bt_apply(uint32_t baud,uint32_t cflag){
  uint32_t clock=2,csr=0xcc,stale=31,status=0;
  if(!bt_speed(baud,&clock,&csr,&stale))return false;
- if(clock!=btClock){if(pcom(PCOM_CLK_SPEED,AMSS_UART1DM_CLK,clock,&status))return false;btClock=clock;}
+ if(clock!=btClock){                         /* the modem's answer is only logged, as in Linux */
+  int r=pcom(PCOM_CLK_SPEED,AMSS_UART1DM_CLK,clock,&status);
+  if(r)IOLog("leo-bt: UART1DM clock speed %u refused r=%d status=%u\n",(unsigned)clock,r,(unsigned)status);
+  btClock=clock;
+ }
  wr(0,U_CSR,csr);wr(0,U_IPR,(stale&0x1fU)|((stale<<2)&0xffffff80U));
  wr(0,U_MR1,MR1_RFR_LEVEL|MR1_RX_RDY_CTL|((cflag&CCTS_OFLOW)?MR1_CTS_CTL:0U));
  btBaud=baud;btCflag=cflag;btFrameReset=true;
  return true;
 }
 static bool bt_hw_up(uint32_t baud,uint32_t cflag){
- uint32_t status=0;
+ int enabled=0,rated=0;
  if(!OSCompareAndSwap(0,1,&btBusy))return false;           /* the self-test has the port */
  btClock=0;
- if(pcom(PCOM_CLK_SPEED,AMSS_UART1DM_CLK,2,&status)||pcom(PCOM_CLK_ENABLE,AMSS_UART1DM_CLK,0,&status)){
-  OSCompareAndSwap(1,0,&btBusy);return false;
- }
+ if(!clock_on(2,&enabled,&rated)){clock_off();OSCompareAndSwap(1,0,&btBusy);return false;}
  btClock=2;uart_init();
  if(!bt_apply(baud,cflag))(void)bt_apply(115200,cflag);
  btRx->head=btRx->tail=0;btChunkLen=btChunkPos=0;frHdr=frBody=0;btLastRx=now();
@@ -403,12 +645,11 @@ static bool bt_hw_up(uint32_t baud,uint32_t cflag){
  return true;
 }
 static void bt_hw_down(void){
- uint32_t status=0;
  IOLockLock(btLock);
  if(btTtyOpens||btCtlOpen){IOLockUnlock(btLock);return;}   /* opened again meanwhile */
  btUp=false;btTx->head=btTx->tail=0;btWantSeq=0;
  IOLockUnlock(btLock);
- uart_off();(void)pcom(PCOM_CLK_DISABLE,AMSS_UART1DM_CLK,0,&status);
+ uart_off();clock_off();
  btChunkLen=btChunkPos=0;btRx->head=btRx->tail=0;
  OSCompareAndSwap(1,0,&btBusy);
 }
@@ -526,7 +767,7 @@ static void bt_worker(void *,wait_result_t){
  (void)IOService::waitForService(IOService::resourceMatching("IOBSD"));
  ok=bt_bsd_register();
  while(ok&&!(ok=map_hw()&&ios6leo_proc_comm_init())&&++tries<300U){ok=true;IOSleep(100);}
- if(ok){chip_power(0);ok=pins_config(&status)==0;}
+ if(ok){chip_power(0);(void)pins_config(&status);}
  if(!ok){
   IOLog("leo-bt: devices, UART1DM or proc_comm not usable (status %08x), Bluetooth stays off\n",(unsigned)status);
   IOLockLock(btLock);for(;;)(void)IOLockSleep(btLock,&btReady,THREAD_UNINT);
@@ -786,7 +1027,9 @@ extern "C" void ios6leo_register_bluetooth(IOService *platform){
   }
   if(root)root->release();
  }
- if(kernel_thread_start_priority(bt_worker,0,IOS6_LEO_BACKGROUND_THREAD_PRIORITY,&thread)==KERN_SUCCESS)thread_deallocate(thread);
+ /* 81 = BASEPRI_KERNEL like the USB serial poll: short work every millisecond that must not
+  * wait behind a busy app, or music on a Bluetooth speaker breaks up. */
+ if(kernel_thread_start_priority(bt_worker,0,81,&thread)==KERN_SUCCESS)thread_deallocate(thread);
  else IOLog("leo-bt: no worker thread\n");
  IOLog("leo-bt: registered, %02x:%02x:%02x:%02x:%02x:%02x, transport %u baud\n",address[0],address[1],address[2],address[3],
   address[4],address[5],(unsigned)speed);

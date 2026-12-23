@@ -115,7 +115,9 @@ struct uthread {
 #ifndef __arm__
 	u_int64_t uu_arg[8]; /* arguments to current system call */
 #else
-    u_int32_t uu_arg[8]; /* ARM uses a 32-bit syscall ABI */
+    u_int32_t uu_arg[16]; /* ARM uses a 32-bit syscall ABI. psynch_cvwait has 11 words and
+	                       * unix_syscall stores up to 12: with 8, words 9 and 10 were uu_rval,
+	                       * which it clears, so waits shorter than 1 s never timed out. */
 #endif
 	int	*uu_ap;			/* pointer to arglist */
     int uu_rval[2];

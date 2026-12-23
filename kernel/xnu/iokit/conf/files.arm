@@ -83,3 +83,5 @@ iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoWiFiController.cpp optio
 iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoUSBSerial.cpp optional iokitcpp
 iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoAudio.cpp optional iokitcpp
 iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoBluetooth.cpp optional iokitcpp
+iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoAlerts.cpp optional iokitcpp
+iokit/Drivers/KernelBuiltIn/ARM/AppleARMPlatform/IOS6LeoGPU.cpp optional iokitcpp

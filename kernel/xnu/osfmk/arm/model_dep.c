@@ -758,8 +758,10 @@ int reset_mem_on_reboot = 1;
 /*
  * Halt the system or reboot.
  */
+volatile unsigned int ios6leo_halting;
 void halt_all_cpus(boolean_t reboot)
 {
+    ios6leo_halting = 1;
     if (reboot) {
         printf("MACH Reboot\n");
         if (PE_halt_restart)

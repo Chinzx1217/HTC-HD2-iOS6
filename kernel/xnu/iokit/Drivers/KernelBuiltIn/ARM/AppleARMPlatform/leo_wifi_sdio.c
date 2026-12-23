@@ -895,6 +895,14 @@ int leo_wifi_session_disconnect(struct leo_wifi_session *s){
  s->stats.dropped+=s->stats.tx_queued+s->stats.rx_queued;s->stats.tx_queued=s->stats.rx_queued=0;s->tx_head=s->rx_head=0;
  e=session_integer(s,3,0);return e;
 }
+int leo_wifi_session_power_save(struct leo_wifi_session *s,int on,uint32_t *saved){
+ uint8_t b[4]={0,0,0,0};uint32_t n=0;int e;
+ if(!session_active(s)||!saved)return -1;
+ if(!on)return session_integer(s,86,*saved);           /* WLC_SET_PM */
+ e=leo_wifi_session_ioctl(s,85,0,b,4,&n,2000000U);if(e)return e; /* WLC_GET_PM */
+ if(n<4U||load_le32(b)>2U)return -19;
+ *saved=load_le32(b);return session_integer(s,86,2);
+}
 /* Drain the already queued event backlog while candidacy is disabled. One
  * credit-bearing frame is not a quiet boundary: more old events may follow.
  * No wire epoch exists; current identity queries remain mandatory as well. */

@@ -279,6 +279,23 @@ sysctl_hw_generic(__unused struct sysctl_oid *oidp, __unused void *arg1,
 		bzero(dummy, sizeof(dummy));
 		if(!PEGetModelName(dummy,64))
 			return(EINVAL);
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+		{
+			/* CoreMotion only looks for motion services on board names it
+			 * knows. With leo_accel=1 (IOS6LeoAccel.h) backboardd, the
+			 * orientation source, gets the RootFS's own N88AP. */
+			extern volatile int ios6leo_accel_published;
+			if (ios6leo_accel_published && req->p &&
+			    !strcmp(req->p->p_comm, "backboardd"))
+				strlcpy(dummy, "N88AP", sizeof(dummy));
+			/* VirtualAudio in mediaserverd has no sound route for an
+			 * unknown board; only with the engine (leo_audio=1). */
+			extern volatile int ios6leo_audio_published;
+			if (ios6leo_audio_published && req->p &&
+			    !strcmp(req->p->p_comm, "mediaserverd"))
+				strlcpy(dummy, "N88AP", sizeof(dummy));
+		}
+#endif
 		dummy[64] = 0;
 		return(SYSCTL_OUT(req, dummy, strlen(dummy) + 1));
 	case HW_USERMEM:

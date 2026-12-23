@@ -112,6 +112,9 @@ int leo_wifi_session_ioctl(struct leo_wifi_session *,uint32_t,int,uint8_t *,uint
  * link_up via poll/snapshot. Unsupported embedded supplicant is a real error. */
 int leo_wifi_session_join(struct leo_wifi_session *,const uint8_t *,uint32_t,unsigned,const uint8_t *);
 int leo_wifi_session_disconnect(struct leo_wifi_session *);
+/* Radio power save while associated: on=1 stores the firmware's own mode in *saved and selects
+ * PM_FAST, on=0 puts *saved back. A refusal by the firmware is not a session fault. */
+int leo_wifi_session_power_save(struct leo_wifi_session *,int on,uint32_t *saved);
 int leo_wifi_session_scan(struct leo_wifi_session *);
 /* security: enum leo_wifi_security derived from capability privacy + RSN/WPA
  * IEs (WPA2_PSK only for RSN with PSK AKM and CCMP pairwise, what join sets).

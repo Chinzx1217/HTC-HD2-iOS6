@@ -5417,6 +5417,12 @@ bool IOPMrootDomain::checkSystemCanSleep( IOOptionBits options )
     // Conditions that prevent idle and demand system sleep.
 
     do {
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+        /* No driver on this board can wake a sleeping system. Standby is the
+         * dark screen with the CPU idling in WFI. */
+        err = 3;
+        break;
+#endif
         if (userDisabledAllSleep)
         {
             err = 1;        // 1. user-space sleep kill switch

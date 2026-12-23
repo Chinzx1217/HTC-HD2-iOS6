@@ -20,6 +20,6 @@ os.makedirs(hd2.RUNDIR, exist_ok=True)
 args = sys.argv[2:]
 qmp = ['--port', str(4450 + n)]
 if args[0] == 'run':
-    args = ['run', '--snapshot', '--keep-log', '--usb-serial', str(5560 + n), '--usb-dtr', '--priority', 'above'] + args[1:]
+    args = ['run', '--snapshot', '--keep-log', '--usb-serial', str(5560 + n), '--usb-dtr', '--priority', 'normal'] + args[1:]
 sys.argv = ['hd2.py'] + qmp + args
 hd2.main()

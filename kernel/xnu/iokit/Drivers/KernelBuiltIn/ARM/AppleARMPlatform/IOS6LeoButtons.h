@@ -8,7 +8,7 @@
 struct LeoButtonsIO {void *cookie;uint32_t (*read)(void *,uint32_t,uint32_t);
  void (*write)(void *,uint32_t,uint32_t,uint32_t);int (*delay_us)(void *,uint32_t);int (*mapped)(void *);};
 struct LeoButtonsState {LeoButtonsIO io;uint32_t stable,candidate,ready,rawMatrix,matrixPower,directPower;
- uint64_t since[5],lastSample;uint32_t errors;};
+ uint64_t since[7],lastSample;uint32_t errors;};
 static void leo_buttons_rmw(LeoButtonsState *s,uint32_t region,uint32_t off,uint32_t mask,uint32_t value)
 {uint32_t old=s->io.read(s->io.cookie,region,off);s->io.write(s->io.cookie,region,off,(old&~mask)|(value&mask));}
 static int leo_buttons_init(LeoButtonsState *s,const LeoButtonsIO *io)
@@ -46,10 +46,12 @@ static int leo_buttons_poll(LeoButtonsState *s,uint64_t now,uint32_t *mask)
  }
  if(ghost)++s->errors;
  uint32_t power=s->io.read(s->io.cookie,2,0x858);
- uint32_t observed=((raw&(1U<<7))?1U:0U)|((raw&(1U<<5))?2U:0U)|((raw&1U)?4U:0U)|((raw&2U)?8U:0U)|((!(power&(1U<<26)))?16U:0U);
- for(unsigned i=0;i<5;i++){
+ uint32_t observed=((raw&(1U<<7))?1U:0U)|((raw&(1U<<5))?2U:0U)|((raw&1U)?4U:0U)|((raw&2U)?8U:0U)|((!(power&(1U<<26)))?16U:0U)|
+  ((raw&(1U<<4))?32U:0U)| /* green call key: column GPIO32, row GPIO41 */
+  ((raw&(1U<<6))?64U:0U); /* back key: column GPIO31, row GPIO42 */
+ for(unsigned i=0;i<7;i++){
   uint32_t bit=1U<<i;
-  if(ghost && i<4){s->since[i]=now;continue;}
+  if(ghost && i!=4){s->since[i]=now;continue;}
   if((observed^s->candidate)&bit){s->candidate=(s->candidate&~bit)|(observed&bit);s->since[i]=now;}
   if(now-s->since[i]>=5000000ULL){
    if(i==1)s->matrixPower=(s->candidate&bit)?1U:0U;

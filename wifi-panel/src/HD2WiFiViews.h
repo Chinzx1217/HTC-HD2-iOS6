@@ -5,6 +5,7 @@
 #define HD2KeySecure   @"hd2Secure"    /* NSNumber BOOL */
 #define HD2KeyBars     @"hd2Bars"      /* NSNumber 0..3 */
 #define HD2KeyMark     @"hd2Mark"      /* NSNumber: HD2MarkNone / Joining / Joined */
+#define HD2KeyOther    @"hd2Other"     /* on the "Other..." row */
 #define HD2KeyHeader   @"hd2Header"    /* on the "Choose a Network..." group */
 enum { HD2MarkNone = 0, HD2MarkJoining = 1, HD2MarkJoined = 2 };
 

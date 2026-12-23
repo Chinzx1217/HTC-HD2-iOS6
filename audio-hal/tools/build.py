@@ -69,7 +69,7 @@ def build(name):
     stubs.mkdir(parents=True)
     log = []
     obj = out / 'leohal.o'
-    wb.run([wb.LLVM / 'clang.exe', '-target', 'armv7-apple-ios6.0', '-mthumb', '-fPIC', '-fno-stack-protector', '-Os',
+    wb.run([wb.LLVM / 'clang.exe', '-target', 'armv7-apple-ios6.0', '-mthumb', '-fPIC', '-fno-stack-protector', '-Oz',
             '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', '-std=c99', '-isysroot', wb.SDK_HEADERS, '-I', KERNEL,
             '-DLEO_BUNDLE_ID="%s"' % t['ident'], '-DLEO_DEVICE_UID="%s"' % t['uid'], '-DLEO_TRANSPORT=%s' % t['transport'],
             *(['-DLEO_LOCKTRACE', '-fno-omit-frame-pointer'] if '--locktrace' in sys.argv else []), '-c', HAL / 'src' / 'leohal.c', '-o', obj], log)

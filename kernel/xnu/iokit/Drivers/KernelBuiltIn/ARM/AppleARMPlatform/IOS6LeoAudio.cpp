@@ -70,9 +70,12 @@ enum{MIC_RATE=8000,MIC_BUFFER=1024,MIC_FILL=0x5a5a};
 /* headphones: dal_audio.h:639, dal_adie.h:56, q6audio_devices.h CAD 5 */
 #define DEVICE_HEADSET_STEREO 0x0107ac8aU
 #define ADIE_PATH_HEADSET_RX 0x010740fbU
+/* earpiece: dal_audio.h:637, dal_adie.h:52; CAD 2, so ACDB table 602 */
+#define DEVICE_HANDSET_SPKR 0x0107ac88U
+#define ADIE_PATH_HANDSET_RX 0x010740f7U
 #define ACDB_GET_DEVICE_TABLE 0x0108bb97U
 /* smd_rpcrouter.h, pmic.c */
-enum{RR_DATA=1,RR_HELLO=2,RR_NEW_SERVER=4,RR_RESUME_TX=7};
+enum{RR_DATA=1,RR_HELLO=2,RR_BYE=3,RR_NEW_SERVER=4,RR_RESUME_TX=7};
 #define RR_ROUTER 0xfffffffeU
 #define RR_LOCAL_CID 0x4c454f01U
 #define PMIC_PROG 0x30000061U
@@ -84,7 +87,7 @@ enum{PM_SPKR_EN_RIGHT_CHAN=32,PM_SPKR_EN_LEFT_CHAN=34,PM_SET_SPKR_CONFIGURATION=
 enum{LEFT_SPKR=0,RIGHT_SPKR=1,SPKR_GAIN_PLUS12DB=7,SPKR_FREQ_0_76KHZ=10,MIC_VOLT_1_80V=2};
 /* proc_comm.h / clock-wince.c: icodec_rx_clk is clock 50, 12.288 MHz = speed 9 */
 enum{PCOM_CLK_REGIME_SEC_ENABLE=50,PCOM_CLK_REGIME_SEC_DISABLE=51,PCOM_CLK_REGIME_SEC_SEL_SPEED=58};
-enum{PCM_RATE=44100,PCM_BUFFER=4096,DMA_BYTES=16384,DMA_ACDB=0,DMA_PARAMS=4096,DMA_PCM=8192};
+enum{PCM_RATE=44100,PCM_BUFFER=4096,ENG_QUEUE=4,DMA_BYTES=8192+4096*ENG_QUEUE,DMA_ACDB=0,DMA_PARAMS=4096,DMA_PCM=8192};
 
 struct LeoChan{
  const char *name;uint32_t tx,rx,txd,rxd,size,edge,cid,pktLeft,accLen;
@@ -358,11 +361,29 @@ static bool session_begin(LeoSession *s,uint32_t session)
 static void session_end(LeoSession *s){dal_detach(&s->dal);s->active=false;}
 
 /* ---- ONCRPC router + pm_lib (smd_rpcrouter.c:143-182,395-537,621-742,826-950; pmic.c:167-301) ---- */
+static unsigned rpcMissed;              /* pm_lib calls in a row without an answer */
+static uint32_t rrLogged,rrCid=RR_LOCAL_CID;
+/* Every router packet as hex: header words type,src,confirm,size,dst, then the
+ * payload. The first 96 packets of a boot; server announcements are short. */
+static void rr_log(const char *way,const uint8_t *m,uint32_t size)
+{
+ if(rrLogged>=96U)return;
+ rrLogged++;
+ char t[13*9+1];unsigned at=0;uint32_t words=(size+3U)/4U;if(words>13U)words=13U;
+ for(uint32_t i=0;i<words;i++){
+  uint32_t v=get32(m+32U+4U*i);
+  t[at++]=' ';for(unsigned k=0;k<8;k++)t[at++]="0123456789abcdef"[(v>>(28U-4U*k))&15U];
+ }
+ t[at]=0;
+ ALOG("rr%s t=%u %u:%x c=%u n=%u to %u:%x%s",way,get32(m+4),get32(m+8),get32(m+12),get32(m+16),size,get32(m+24),get32(m+28),t);
+}
 static bool rr_send(uint32_t type,uint32_t srcCid,uint32_t dstPid,uint32_t dstCid,uint32_t confirm,const uint8_t *payload,uint32_t n)
 {
  uint8_t m[32+512];if(n>512U)return false;
  put32(m,1);put32(m+4,type);put32(m+8,1);put32(m+12,srcCid);put32(m+16,confirm);put32(m+20,n);put32(m+24,dstPid);put32(m+28,dstCid);
  for(uint32_t i=0;i<n;i++)m[32U+i]=payload[i];
+ for(uint32_t i=n;i<512U&&(i&3U);i++)m[32U+i]=0;
+ rr_log(">",m,n);
  return chan_send(&chRpc,m,32U+n);
 }
 static bool rr_control(uint32_t cmd,uint32_t a,uint32_t b)
@@ -378,7 +399,8 @@ static void rr_dispatch(LeoChan *c)
   if(wire!=1U||size>512U){ALOG("RPC router lost framing version=%x size=%u",wire,size);c->accLen=0;c->ready=false;return;}
   if(c->accLen<32U+size)return;
   uint8_t m[32+512];for(uint32_t i=0;i<32U+size;i++)m[i]=c->acc[i];
-  acc_drop(c,32U+size);
+  for(uint32_t i=size;i<512U&&(i&3U);i++)m[32U+i]=0;
+  acc_drop(c,32U+size);rr_log("<",m,size);
   uint32_t confirm=get32(m+16),dstPid=get32(m+24),dstCid=get32(m+28);const uint8_t *p=m+32;
   if(dstCid==RR_ROUTER){
    uint32_t cmd=size>=4U?get32(p):0U;rrLastControl=now_ns();
@@ -392,12 +414,12 @@ static void rr_dispatch(LeoChan *c)
      pmicVers=vers;pmicPid=get32(p+12);pmicCid=get32(p+16);pmicFound=true;
     }
    }else if(cmd==RR_RESUME_TX)rrTx=0;
-  }else if(dstCid==RR_LOCAL_CID&&size>=4U+28U){
+  }else if(dstCid==rrCid&&size>=4U+24U){
    uint32_t pm=get32(p),flen=pm&0xffffU;const uint8_t *f=p+4;
    if(flen>size-4U)flen=size-4U;
    /* Only single-fragment replies are produced by pm_lib set calls. */
-   if((pm&0xc0000000U)==0xc0000000U&&flen>=28U&&getbe(f+4)==1U&&getbe(f)==rpcWant&&!rpcGot){
-    rpcStatus=(getbe(f+8)||getbe(f+20))?0xffffffffU:getbe(f+24);rpcGot=true;
+   if((pm&0xc0000000U)==0xc0000000U&&flen>=24U&&getbe(f+4)==1U&&getbe(f)==rpcWant&&!rpcGot){
+    rpcStatus=(getbe(f+8)||getbe(f+20)||flen<28U)?0xffffffffU:getbe(f+24);rpcGot=true;
    }
   }
   if(confirm)(void)rr_control(RR_RESUME_TX,dstPid,dstCid);
@@ -405,6 +427,7 @@ static void rr_dispatch(LeoChan *c)
 }
 /* MAGLDR is a NAND-style boot: AMSS says HELLO after the channel opens, the
  * apps side answers HELLO and the modem then lists its servers. */
+static void rr_restart(void);
 static void rr_start(void)
 {
  if(pmicFound&&chRpc.ready&&chan_is_open(&chRpc))return;
@@ -418,8 +441,25 @@ static void rr_start(void)
   IOSleep(1);
  }
  if(pmicFound){last[2]|=LEO_AUDIO_F_PMIC_SERVER;last[6]=pmicPid<<16|(pmicCid&0xffffU);}
+ if(pmicFound)rr_restart();
  ALOG("RPC router hello=%u pm_lib=%u vers=%x at %u:%x",rrHello?1:0,pmicFound?1:0,pmicVers,pmicPid,pmicCid);
 }
+/* Test only, leo_rr_bye=1. smd_rpcrouter.c:1355-1369: when MAGLDR starts the
+ * system from the SD card (htcleo_is_nand_boot()==0) Linux ends the router
+ * session the boot loader left behind with BYE and opens its own with HELLO. */
+static void rr_restart(void)
+{
+ int enabled=0;(void)PE_parse_boot_argn("leo_rr_bye",&enabled,sizeof(enabled));
+ if(!enabled)return;
+ ALOG("RPC router: BYE + HELLO");
+ rrTx=0;rrHello=true;(void)rr_control(RR_BYE,0,0);
+ uint64_t start=now_ns();while(now_ns()-start<50ULL*MS){service();IOSleep(1);}
+ (void)rr_control(RR_HELLO,0,0);
+ start=now_ns();while(now_ns()-start<200ULL*MS){service();IOSleep(1);}
+}
+/* On the phone (23 Dec 2026) no pm_lib call was answered, yet the amplifier
+ * played: the requests arrive, the replies do not. So: wait 80 ms for the first
+ * two, then send the rest without waiting. An answer turns waiting on again. */
 /* pmic_rpc_set_only()/set_struct(): big-endian arguments, reply status word. */
 static int pmic_call(uint32_t proc,const uint32_t *args,uint32_t count)
 {
@@ -431,15 +471,24 @@ static int pmic_call(uint32_t proc,const uint32_t *args,uint32_t count)
  putbe(q,xid);putbe(q+4,0);putbe(q+8,2);putbe(q+12,PMIC_PROG);putbe(q+16,pmicVers);putbe(q+20,proc);
  putbe(q+24,0);putbe(q+28,0);putbe(q+32,0);putbe(q+36,0);
  for(uint32_t i=0;i<count;i++)putbe(q+40U+4U*i,args[i]);
- if(rrTx>=5U){
+ if(rpcMissed>=2U){if(rrTx>=5U)rrTx=0;}
+ else if(rrTx>=5U){
   /* RPCROUTER_DEFAULT_RX_QUOTA: wait for RESUME_TX, bounded. */
   uint64_t start=now_ns();
-  while(rrTx>=5U&&now_ns()-start<1000ULL*MS){service();IOSleep(1);}
+  while(rrTx>=5U&&now_ns()-start<80ULL*MS){service();IOSleep(1);}
   rrTx=0;
  }
  rrTx++;rpcWant=xid;rpcGot=false;
- if(!rr_send(RR_DATA,RR_LOCAL_CID,pmicPid,pmicCid,rrTx==5U?1U:0U,m,4U+len)){last[7]++;return -1;}
- if(!wait_flag(&rpcGot,2000)){ALOG("pm_lib proc %u timed out",proc);last[7]++;fail_status(-2);return -2;}
+ if(!rr_send(RR_DATA,rrCid,pmicPid,pmicCid,rrTx==5U?1U:0U,m,4U+len)){last[7]++;return -1;}
+ if(rpcMissed>=2U){service();if(rpcGot)rpcMissed=0;return 0;}
+ if(!wait_flag(&rpcGot,80)){
+  rpcMissed++;
+  /* tail==head: the modem took the packet out of the ring and did not answer */
+  ALOG("pm_lib proc %u timed out; tx head=%u tail=%u state=%u rx head=%u tail=%u state=%u",proc,sr32(chRpc.tx+HC_HEAD),sr32(chRpc.tx+HC_TAIL),
+       sr32(chRpc.tx+HC_STATE),sr32(chRpc.rx+HC_HEAD),sr32(chRpc.rx+HC_TAIL),sr32(chRpc.rx+HC_STATE));
+  last[7]++;fail_status(-2);return -2;
+ }
+ rpcMissed=0;
  if(rpcStatus){ALOG("pm_lib proc %u status=%x",proc,rpcStatus);last[7]++;fail_status((int)rpcStatus);}
  return (int)rpcStatus;
 }
@@ -592,7 +641,7 @@ static int sine1024(uint32_t phase)
  int v=(int)((16U*t*1024U)/(5U*262144U-4U*t));
  return (phase&0x8000U)?-v:v;
 }
-struct LeoRun{bool clockOn,adieOn,speakerOn,streamOpen,streamAttached,micOn;uint32_t clock,adiePath;bool headset;};
+struct LeoRun{bool clockOn,adieOn,speakerOn,streamOpen,streamAttached,micOn;uint32_t clock,adiePath;bool headset,ear;};
 static bool gpio_map(void)
 {
  if(!gpioDevice){
@@ -632,9 +681,24 @@ static void headset_enable(bool on,bool settle)
  (void)ml_set_interrupts_enabled(state);
  if(on&&(gpio1[0x818/4]&bit))last[2]|=LEO_AUDIO_F_SPEAKER;
 }
+/* htcleo_receiver_enable(): the earpiece hangs on the PMIC's right speaker
+ * channel; the loudspeaker (left channel) stays off. */
+static void receiver_enable(bool on)
+{
+ uint32_t before=last[7];
+ if(on){
+  (void)pmic2(PM_SPKR_EN_MUTE,LEFT_SPKR,0);(void)pmic2(PM_SPKR_EN,LEFT_SPKR,0);
+  (void)pmic2(PM_SPKR_EN_MUTE,RIGHT_SPKR,0);(void)pmic_config(1,0,1);
+  (void)pmic2(PM_SPKR_EN,RIGHT_SPKR,1);(void)pmic2(PM_SPKR_EN_MUTE,RIGHT_SPKR,1);
+  if(last[7]==before)last[2]|=LEO_AUDIO_F_SPEAKER;
+ }else{
+  (void)pmic2(PM_SPKR_EN_MUTE,RIGHT_SPKR,0);(void)pmic2(PM_SPKR_EN,RIGHT_SPKR,0);
+  (void)pmic_config(0,0,0);
+ }
+}
 static void amp_enable(const LeoRun *run,bool on,bool settle=true)
 {
- if(run->headset)headset_enable(on,settle);else speaker_enable(on,settle);
+ if(run->ear)receiver_enable(on);else if(run->headset)headset_enable(on,settle);else speaker_enable(on,settle);
 }
 /* htcleo_mic_enable(): internal mic bias is HTCLEO_AUD_2V5_EN = GPIO 158
  * (board-htcleo.h:99), GPIO_OUT_7 bit 5 at GPIO1+0x18, OE at +0x20 more
@@ -690,15 +754,19 @@ static int play_open(uint32_t rate,LeoRun *run)
  if(clock_call(PCOM_CLK_REGIME_SEC_SEL_SPEED,50,9)||clock_call(PCOM_CLK_REGIME_SEC_ENABLE,50,0))return LEO_AUDIO_E_CLOCK;
  run->clockOn=true;run->clock=50;
  last[0]=6;
- run->headset=jack_in();
- const uint32_t device=run->headset?DEVICE_HEADSET_STEREO:DEVICE_SPKR_MONO;
- acdb_update(run->headset?605:607,48000,device,0);
+ run->headset=!run->ear&&jack_in();
+ const uint32_t device=run->ear?DEVICE_HANDSET_SPKR:run->headset?DEVICE_HEADSET_STEREO:DEVICE_SPKR_MONO;
+ if(run->ear){ /* -20 dB, the lowest step of the Leo range: it is held at the ear */
+  uint32_t quiet[5]={0,0,DEVICE_HANDSET_SPKR,(uint32_t)-2000,0};
+  if((r=audio_ioctl(&sControl,IOCTL_SET_DEVICE_VOL,quiet,20))){ALOG("SET_DEVICE_VOL earpiece status=%d",r);fail_status(r);return LEO_AUDIO_E_ROUTE;}
+ }
+ acdb_update(run->ear?602:run->headset?605:607,48000,device,0);
  uint32_t change[5]={0,0,device,device,0};
  if((r=audio_ioctl(&sControl,IOCTL_SWITCH_PREPARE,change,18))||(r=audio_ioctl(&sControl,IOCTL_SWITCH_STANDBY,0,0))||
     (r=audio_ioctl(&sControl,IOCTL_SWITCH_COMMIT,0,0))){ALOG("device switch failed %d",r);fail_status(r);return LEO_AUDIO_E_ROUTE;}
  last[0]=7;
  r=dal_f0(&dAdie,DAL_OP_OPEN,0);run->adieOn=true;run->adiePath=0;
- int a1=dal_f1(&dAdie,ADIE_OP_SET_PATH,run->headset?ADIE_PATH_HEADSET_RX:ADIE_PATH_SPEAKER_RX,0),a2=dal_f1(&dAdie,ADIE_OP_SET_FREQ_PLAN,0,48000);
+ int a1=dal_f1(&dAdie,ADIE_OP_SET_PATH,run->ear?ADIE_PATH_HANDSET_RX:run->headset?ADIE_PATH_HEADSET_RX:ADIE_PATH_SPEAKER_RX,0),a2=dal_f1(&dAdie,ADIE_OP_SET_FREQ_PLAN,0,48000);
  int a3=dal_f1(&dAdie,ADIE_OP_PROCEED,0,0x0100),a4=dal_f1(&dAdie,ADIE_OP_PROCEED,0,0x1000);
  if(r||a1||a2||a3||a4){ALOG("ADIE open=%d path=%d plan=%d digital=%d analog=%d",r,a1,a2,a3,a4);fail_status(a4?a4:(a3?a3:(a2?a2:(a1?a1:r))));}
  else last[2]|=LEO_AUDIO_F_ADIE;
@@ -744,7 +812,7 @@ static int play(unsigned hz,unsigned ms,LeoRun *run)
   for(uint32_t i=0;i<frames;i++){
    /* -15 dBFS, 256-frame linear fade at both ends */
    uint32_t position=sent+i,edge=position<total-1U-position?position:total-1U-position;
-   int v=sine1024(phase>>16)*(edge<256U?(int)edge:256)*6000/(1024*256);
+   int v=sine1024(phase>>16)*(edge<256U?(int)edge:256)*(run->ear?1500:6000)/(1024*256);
    phase+=step;
    pcm[4U*i]=pcm[4U*i+2U]=(uint8_t)v;pcm[4U*i+1U]=pcm[4U*i+3U]=(uint8_t)((uint32_t)v>>8);
   }
@@ -770,7 +838,7 @@ static void last_reset(void)
  for(unsigned i=0;i<8;i++)last[i]=0;
  last[2]=sticky;last[6]=server;
 }
-extern "C" int ios6leo_audio_beep(unsigned hz,unsigned ms)
+static int beep_on(unsigned hz,unsigned ms,bool ear)
 {
  if(!ml_get_interrupts_enabled())return LEO_AUDIO_E_CONTEXT;
  if(hz<20U||hz>20000U||ms<10U||ms>5000U)return LEO_AUDIO_E_ARGS;
@@ -779,14 +847,16 @@ extern "C" int ios6leo_audio_beep(unsigned hz,unsigned ms)
  if(!audioLock)return LEO_AUDIO_E_MAP;
  /* The playback engine holds this lock for as long as it runs. */
  if(!IOLockTryLock(audioLock))return LEO_AUDIO_E_BUSY;
- last_reset();
- LeoRun run={false,false,false,false,false,false,0,0,false};
+ last_reset();rrLogged=0;
+ LeoRun run={false,false,false,false,false,false,0,0,false,ear};
  int result=play(hz,ms,&run);
  teardown(&run);
- ALOG("beep %u Hz %u ms result=%d stage=%u status=%x flags=%x written=%u done=%u acdb=%u pmic-failures=%u",hz,ms,result,last[0],last[1],last[2],last[3],last[4],last[5],last[7]);
+ ALOG("%s %u Hz %u ms result=%d stage=%u status=%x flags=%x written=%u done=%u acdb=%u pmic-failures=%u",ear?"earpiece":"beep",hz,ms,result,last[0],last[1],last[2],last[3],last[4],last[5],last[7]);
  IOLockUnlock(audioLock);
  return result;
 }
+extern "C" int ios6leo_audio_beep(unsigned hz,unsigned ms){return beep_on(hz,ms,false);}
+extern "C" int ios6leo_audio_ear(unsigned hz,unsigned ms){return beep_on(hz,ms,true);}
 /* Capture self-test: q6audio_open_pcm(AUDIO_FLAG_READ) as pcm_in.c uses it
  * (8 kHz mono s16, handset mic), q6audio.c:604-657,918-937,1719-1743,
  * 1812-1826,2408-2428,2511-2517; clock-wince.c:465-476 (icodec_tx = clock 52,
@@ -894,8 +964,8 @@ extern "C" int ios6leo_audio_mic_test(unsigned ms,uint32_t out[8])
  * One exclusive user client writes s16 stereo PCM into a shared ring as a
  * FIFO (frame number F at ring index F mod size) and advances header word
  * LEO_AUDIO_SHM_WRITE_END; it starts a burst a little ahead of word FED.
- * A kernel thread (alive only between start and stop + linger) keeps two
- * 1024-frame buffers queued at the DSP, exactly like the beep, and counts
+ * A kernel thread (alive only between start and stop + linger) keeps four
+ * 1024-frame buffers (93 ms) queued at the DSP, and counts
  * every BUF_DONE as 1024 frames played. Frames the client has not written
  * are silence. The thread holds audioLock while it lives, so the beep and
  * mic self-tests return LEO_AUDIO_E_BUSY meanwhile. Every wait is bounded;
@@ -908,18 +978,40 @@ static IOBufferMemoryDescriptor *engShared;static volatile uint32_t *engHeader;s
 static void *engOwner;static bool engAlive,engWant,engHadData;
 static uint32_t engState,engRate=PCM_RATE,engGain=32768,engUnderruns,engFed,engDone,engSeq,engStarts,engRegistered,engLastEnd;
 static int engError;static uint64_t engStopAt,engErrorAt,engZeroHost;
+/* counters, see ios6leo_audio_engine_counters() */
+static uint32_t engGaps,engWaits,engMinQueue,engMaxLookUs,engRateDone;static uint64_t engRateHost,engSoundAt;
+static void eng_counters_clear(void) /* engineLock held */
+{
+ engGaps=engWaits=engMaxLookUs=0;engMinQueue=ENG_QUEUE;engRateDone=engDone;engRateHost=engZeroHost;
+ if(engHeader)engHeader[LEO_AUDIO_SHM_CLEAR]++;
+}
+static uint32_t span_us(uint64_t from,uint64_t to,uint32_t *seconds)
+{
+ clock_sec_t s=0;clock_usec_t us=0;
+ if(to>from)absolutetime_to_microtime(to-from,&s,&us);
+ if(seconds)*seconds=(uint32_t)s;
+ return seconds?(uint32_t)us:(s>2000U?2000000000U:(uint32_t)s*1000000U+(uint32_t)us);
+}
+/* A late client: it has less than a period ready but is in the middle of a
+ * sound. Then the feed waits while two buffers are still queued. */
+static bool eng_should_wait(uint32_t queued)
+{
+ int32_t ahead=(int32_t)(engHeader[LEO_AUDIO_SHM_WRITE_END]-engFed);
+ return engWant&&queued>=2U&&ahead<(int32_t)ENG_PERIOD&&engSoundAt&&now_ns()-engSoundAt<500ULL*MS;
+}
 
 /* engineLock held */
 static void eng_publish(void)
 {
  volatile uint32_t *h=engHeader;if(!h)return;
- h[LEO_AUDIO_SHM_STATE]=engState;h[LEO_AUDIO_SHM_ERROR]=(uint32_t)engError;h[LEO_AUDIO_SHM_STAGE]=last[0];
+ h[LEO_AUDIO_SHM_ERROR]=(uint32_t)engError;h[LEO_AUDIO_SHM_STAGE]=last[0];
  h[LEO_AUDIO_SHM_UNDERRUNS]=engUnderruns;h[LEO_AUDIO_SHM_STARTS]=engStarts;h[LEO_AUDIO_SHM_GAIN]=engGain;
  h[LEO_AUDIO_SHM_RATE]=engRate;
  h[LEO_AUDIO_SHM_SEQ]=++engSeq; /* odd: the four words below are changing */
  h[LEO_AUDIO_SHM_DONE]=engDone;h[LEO_AUDIO_SHM_HOST_LO]=(uint32_t)engZeroHost;h[LEO_AUDIO_SHM_HOST_HI]=(uint32_t)(engZeroHost>>32);
  h[LEO_AUDIO_SHM_FED]=engFed;
  h[LEO_AUDIO_SHM_SEQ]=++engSeq;
+ fence();h[LEO_AUDIO_SHM_STATE]=engState; /* last: RUNNING means STARTS and FED are those of this run */
 }
 /* One DSP buffer from the ring at engFed (the client writes a plain FIFO),
  * software gain, silence when the client has nothing. A partial period is
@@ -944,6 +1036,8 @@ static bool eng_fill(uint32_t slot)
  for(uint32_t i=n*4U;i<(uint32_t)PCM_BUFFER;i++)pcm[i]=0;
  fence();
  if(n<(uint32_t)ENG_PERIOD&&engHadData)engUnderruns++;
+ if(engWant&&n<(uint32_t)ENG_PERIOD&&engSoundAt&&now_ns()-engSoundAt<500ULL*MS)engGaps++;
+ if(any)engSoundAt=now_ns();
  engHadData=n==(uint32_t)ENG_PERIOD;
  engFed+=n;
  return any!=0;
@@ -960,9 +1054,10 @@ static void eng_thread(void *,wait_result_t)
    last[0]=11;
    IOLockLock(engineLock);
    engFed=0;engDone=0;engUnderruns=0;engHadData=false;engLastEnd=0;engStarts++;engZeroHost=mach_absolute_time();engState=LEO_AUDIO_STATE_RUNNING;
+   engSoundAt=0;eng_counters_clear();
    eng_publish();
    IOLockUnlock(engineLock);
-   uint64_t lastData=now_ns();unsigned moved=0;
+   uint64_t lastData=now_ns(),looked=mach_absolute_time();unsigned moved=0;bool waited=false;
    engHeader[LEO_AUDIO_SHM_JACK]=run.headset?1U:0U;
    for(;;){
     /* Plug in or out for eight buffers (0.2 s): end this run; the next one
@@ -973,12 +1068,16 @@ static void eng_thread(void *,wait_result_t)
     bool leave=!engWant&&(!engOwner||now_ns()>=engStopAt);
     IOLockUnlock(engineLock);
     if(leave)break;
-    while((int)(written-sStream.bufDone)<2){
+    while((int)(written-sStream.bufDone)<(int)ENG_QUEUE){
+     uint32_t queued=written-sStream.bufDone;
+     if(written>=(uint32_t)ENG_QUEUE&&queued<engMinQueue)engMinQueue=queued;
+     if(eng_should_wait(queued)){if(!waited)engWaits++;waited=true;break;}
+     waited=false;
      bool audible=eng_fill(slot);
      uint32_t buffer[13]={sStream.session,slot+1U,dmaPA+DMA_PCM+slot*PCM_BUFFER,PCM_BUFFER,PCM_BUFFER,0,0x0cU,0,0x80000000U,0,0,0,0};
      int r=dal_f5(&sStream.dal,AUDIO_OP_WRITE,buffer,52);
      if(r<0){ALOG("engine WRITE failed %d",r);fail_status(r);result=LEO_AUDIO_E_WRITE;break;}
-     written++;slot^=1U;
+     written++;slot=(slot+1U)%ENG_QUEUE;
      if(audible){
       lastData=now_ns();
       /* Amplifier back on after an idle switch-off: both DSP buffers are
@@ -995,12 +1094,16 @@ static void eng_thread(void *,wait_result_t)
     uint32_t seen=sStream.bufDone;uint64_t start=now_ns();bool first=true;
     while(sStream.bufDone==seen){
      service();
+     uint64_t look=mach_absolute_time();uint32_t us=span_us(looked,look,0);looked=look;
+     if(us>engMaxLookUs)engMaxLookUs=us;
      if(sStream.bufDone!=seen)break;
+     if(waited&&!eng_should_wait(written-sStream.bufDone))break; /* the client caught up */
      if(now_ns()-start>=2000ULL*MS){ALOG("engine: no BUF_DONE written=%u done=%u",written,sStream.bufDone);result=LEO_AUDIO_E_WRITE;break;}
-     /* Two buffers (46 ms) are queued: one longer nap, then 1 ms polls. */
-     IOSleep(first?6:1);first=false;
+     /* Up to four buffers (93 ms) are queued: one longer nap, then 2 ms polls. */
+     IOSleep(first&&!waited?10:2);first=false;
     }
     if(result)break;
+    if(sStream.bufDone==seen)continue; /* nothing played yet, but there is something to feed */
     uint64_t host=mach_absolute_time();
     IOLockLock(engineLock);
     engDone=sStream.bufDone*(uint32_t)ENG_PERIOD;engZeroHost=host;
@@ -1186,6 +1289,18 @@ IOReturn IOAudio2DeviceUserClient::externalMethod(uint32_t selector,IOExternalMe
  default:return kIOReturnUnsupported;
  }
 }
+extern "C" void ios6leo_audio_engine_counters(uint32_t out[8+LEO_AUDIO_C_COUNT],int clear)
+{
+ if(!out)return;
+ for(unsigned i=0;i<8U+LEO_AUDIO_C_COUNT;i++)out[i]=0;
+ if(!engineLock)return;
+ IOLockLock(engineLock);
+ out[0]=engGaps;out[1]=engWaits;out[2]=engMinQueue;out[3]=engMaxLookUs;out[4]=engDone-engRateDone;
+ out[6]=span_us(engRateHost,engZeroHost,&out[5]);out[7]=ENG_QUEUE;
+ if(engHeader)for(unsigned i=0;i<LEO_AUDIO_C_COUNT;i++)out[8+i]=engHeader[LEO_AUDIO_SHM_CLIENT+i];
+ if(clear)eng_counters_clear();
+ IOLockUnlock(engineLock);
+}
 extern "C" void ios6leo_audio_engine_status(uint32_t out[8])
 {
  if(!out)return;
@@ -1242,6 +1357,7 @@ extern "C" int ios6leo_audio_engine_test(unsigned hz,unsigned ms,uint32_t out[8]
  ALOG("engine test %u Hz %u ms result=%d state=%u error=%d fed=%u done=%u underruns=%u sent=%u",hz,ms,result,out[0],(int)out[1],out[2],out[3],out[4],sent);
  return result;
 }
+extern "C" { volatile int ios6leo_audio_published=0; }
 extern "C" void ios6leo_register_audio(IOService *platform)
 {
  int enabled=0;
@@ -1255,7 +1371,7 @@ extern "C" void ios6leo_register_audio(IOService *platform)
   if(service)service->release();if(lock)IOLockFree(lock);
   ALOG("engine: service not created");return;
  }
- engineLock=lock;engRegistered=1;
+ engineLock=lock;engRegistered=1;ios6leo_audio_published=1;
  service->setName("IOS6LeoAudio");
  service->setProperty("LeoAudioInterface",(unsigned long long)1,32);
  service->setProperty("LeoAudioRingFrames",(unsigned long long)LEO_AUDIO_RING_FRAMES,32);

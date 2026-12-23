@@ -64,7 +64,9 @@ static UIView *HD2Accessory(BOOL secure, int bars, int network) {
 	[self.imageView setHighlightedImage:mark == HD2MarkJoined ? HD2WiFiImage(@"WhiteCheck.png") : nil];
 	self.textLabel.textColor = mark == HD2MarkJoined
 		? [UIColor colorWithRed:0.22f green:0.33f blue:0.53f alpha:1] : [UIColor blackColor];
-	self.accessoryView = HD2Accessory([[specifier propertyForKey:HD2KeySecure] boolValue],
+	BOOL other = [specifier propertyForKey:HD2KeyOther] != nil;
+	self.accessoryType = other ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+	self.accessoryView = other ? nil : HD2Accessory([[specifier propertyForKey:HD2KeySecure] boolValue],
 	                                  [[specifier propertyForKey:HD2KeyBars] intValue],
 	                                  [[specifier propertyForKey:HD2KeyNetwork] intValue]);
 	UIActivityIndicatorView *spinner = (UIActivityIndicatorView *)[self.imageView viewWithTag:HD2SpinnerTag];

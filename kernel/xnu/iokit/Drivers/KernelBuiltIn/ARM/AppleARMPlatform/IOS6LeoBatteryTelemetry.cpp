@@ -8,6 +8,7 @@
 #include "IOS6LeoBatteryProperties.h"
 #include "IOS6LeoBatteryCapture.h"
 #include "IOS6LeoBatteryObservation.h"
+#include "IOS6LeoAlerts.h"
 #include <machine/machine_routines.h>
 extern "C" {
 #include <mach/mach_time.h>
@@ -77,12 +78,14 @@ class IOS6LeoBatteryTelemetry : public IOService {
   if(estimateVisible&&!currentEstimate.valid)publishEstimate(currentEstimate,ns);
   uint32_t rawCable=0;bool cableKnown=map&&map->getAddress();
   if(cableKnown){OSMemoryBarrier();rawCable=*(volatile uint32_t *)(map->getAddress()+0x20cU);OSMemoryBarrier();}
+  ios6leo_alerts_tick(cableKnown,rawCable);
   bool changed=cableKnown&&rawCable!=cable;
   if(!changed&&ticks++%30U)return;if(cableKnown)cable=rawCable;
   uint8_t status=0,raw[10];int result=ios6leo_hardware_gauge(&status,raw);LeoGaugeReading reading={};
   bool valid=!result&&leo_gauge_decode(status,raw,&reading);
   /* Timestamp the completed bounded read, not the start of a delayed poll. */
   (absolutetime_to_nanoseconds)(mach_absolute_time(),&ns);
+  ios6leo_alerts_gauge(valid,reading.voltageMV,reading.currentMA);
   LeoBatteryCaptureSample capture={};capture.ns=ns;capture.result=result;
   capture.valid=valid;capture.status=status;capture.voltage_mv=reading.voltageMV;
   capture.current_ma=reading.currentMA;capture.temp_adc=reading.temperatureADC;

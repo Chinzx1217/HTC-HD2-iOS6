@@ -71,6 +71,8 @@ extern int leo_statusbar_tick(void);
 extern void leo_clock_tick(int connected);
 extern void leo_roots_install(void);
 extern void leo_wallpaper_install(void), leo_wallpaper_tick(void);
+extern void leo_save_tick(int last);
+extern void leo_helpers_tick(void), leo_helpers_stop(void);
 int main(void) {
  LeoDHCPKeys keys={0};LeoTimebase tb={0};LeoDHCPPolicy policy={0};Child child={0};
  if(mach_timebase_info(&tb)||!tb.numer||!tb.denom||!keys_create(&keys)){
@@ -103,8 +105,12 @@ int main(void) {
   }
   leo_clock_tick(leo_statusbar_tick());
   leo_wallpaper_tick();
+  leo_save_tick(0);
+  leo_helpers_tick();
   (void)sleep(1);
  }
+ leo_save_tick(1);
+ leo_helpers_stop();
  /* Bounded shutdown of this daemon's own child; never spawn during shutdown. */
  leo_u64 end=seconds(&tb)+4;child_cancel(&child,seconds(&tb));
  while(child.pid>0&&seconds(&tb)<=end){child_poll(&child,&policy,seconds(&tb));if(child.pid>0)(void)sleep(1);}

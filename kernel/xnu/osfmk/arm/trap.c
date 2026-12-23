@@ -37,6 +37,7 @@
 #include <mach_assert.h>
 #include <mach_kdp.h>
 #include <kern/thread.h>
+#include <kern/sched_prim.h>
 #include <kern/kalloc.h>
 #include <stdarg.h>
 #include <vm/vm_kern.h>
@@ -233,9 +234,44 @@ void sleh_fatal_exception(abort_information_context_t * arm_ctx, char *message)
            ttbcr, ttbr0, ttbr1);
     Debugger("fatal exception");
     printf("We are hanging here ...\n");
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+    {extern void ios6leo_fatal_restart(void);ios6leo_fatal_restart();}
+#endif
 
     Halt_system();
 }
+
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+/* A phone log (2026-12-23) shows backboardd killed by a data abort whose address
+ * the instruction at pc cannot produce, which restarted the whole interface.
+ * Give a failing user access one more try after dropping the instruction cache,
+ * the branch predictor and the TLB. A real fault comes back at once with the
+ * same thread, pc and address and is then delivered as always. */
+extern void arm_icache_publish_all(void);
+extern void flush_mmu_tlb(void);
+static int leo_fault_retry(thread_t thread, uint32_t pc, uint32_t far)
+{
+    static struct { thread_t thread; uint32_t pc, far; } seen[8];
+    static unsigned int next, count;
+    unsigned int i;
+    boolean_t irq = ml_set_interrupts_enabled(FALSE);
+    for (i = 0; i < 8; i++)
+        if (seen[i].thread == thread && seen[i].pc == pc && seen[i].far == far) {
+            seen[i].thread = 0;
+            ml_set_interrupts_enabled(irq);
+            return 0;
+        }
+    seen[next].thread = thread; seen[next].pc = pc; seen[next].far = far;
+    next = (next + 1) & 7;
+    count++;
+    arm_icache_publish_all();
+    flush_mmu_tlb();
+    ml_set_interrupts_enabled(irq);
+    printf("LEORETRY n=%u %s[%d] pc=%08x far=%08x\n", count,
+           proc_name_address(thread->task->bsd_info), proc_pid(thread->task->bsd_info), pc, far);
+    return 1;
+}
+#endif
 
 /**
  * sleh_abort
@@ -725,6 +761,13 @@ void sleh_abort(void *context, int reason)
                              (VM_PROT_EXECUTE | VM_PROT_READ), FALSE,
                              THREAD_UNINT, NULL, vm_map_trunc_page(0));
 
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+                if ((code != KERN_SUCCESS) && (code != KERN_ABORTED) &&
+                    leo_fault_retry(thread, arm_ctx->pc, arm_ctx->pc)) {
+                    ml_set_interrupts_enabled(TRUE);
+                    return;
+                }
+#endif
                 if ((code != KERN_SUCCESS) && (code != KERN_ABORTED)) {
                     exception_type = EXC_BAD_ACCESS;
                     exception_subcode = 0;
@@ -753,6 +796,21 @@ void sleh_abort(void *context, int reason)
                            arm_ctx->lr, arm_ctx->pc, arm_ctx->cpsr);
                     printf("dyld_all_image_info_addr: 0x%08x   dyld_all_image_info_size: 0x%08x\n",
                             thread->task->all_image_info_addr, thread->task->all_image_info_size);
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+                    if (proc_pid(thread->task->bsd_info) == 1) {
+                        extern volatile unsigned int ios6leo_halting;
+                        static unsigned int launchd_faults;
+                        if (ios6leo_halting) { /* power is about to go: wait, do not loop */
+                            ml_set_interrupts_enabled(TRUE);
+                            for (;;) {
+                                assert_wait((event_t)&launchd_faults, THREAD_UNINT);
+                                thread_block(THREAD_CONTINUE_NULL);
+                            }
+                        }
+                        if (++launchd_faults >= 64U)
+                            panic("launchd cannot read its code any more: pc=0x%08x", arm_ctx->pc);
+                    }
+#endif
 
                 } else {
                     /*
@@ -788,6 +846,13 @@ void sleh_abort(void *context, int reason)
                              (dfsr & 0x800) ? (VM_PROT_READ | VM_PROT_WRITE)
                              : (VM_PROT_READ), FALSE, THREAD_UNINT, NULL,
                              vm_map_trunc_page(0));
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+                if ((code != KERN_SUCCESS) && (code != KERN_ABORTED) &&
+                    leo_fault_retry(thread, arm_ctx->pc, dfar)) {
+                    ml_set_interrupts_enabled(TRUE);
+                    return;
+                }
+#endif
                 if ((code != KERN_SUCCESS) && (code != KERN_ABORTED)) {
 #if BOARD_CONFIG_QSD8250_LEO
                     leo_installd_fault_result=code;

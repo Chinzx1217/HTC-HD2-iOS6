@@ -213,7 +213,12 @@ debug_log_init(void)
 #define panic_safe()	pmSafeMode(x86_lcpu(), PM_SAFE_FL_SAFE)
 #define panic_normal()	pmSafeMode(x86_lcpu(), PM_SAFE_FL_NORMAL)
 #else
+#if defined(BOARD_CONFIG_QSD8250_LEO)
+extern void ios6leo_fatal_restart(void);
+#define panic_stop()	do { ios6leo_fatal_restart(); Halt_system(); } while (0)
+#else
 #define panic_stop()	Halt_system()
+#endif
 #define panic_safe()
 #define panic_normal()
 #endif

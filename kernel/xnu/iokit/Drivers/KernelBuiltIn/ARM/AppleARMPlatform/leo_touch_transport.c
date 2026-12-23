@@ -118,7 +118,7 @@ static int write_enable_once(LeoTouchState *s)
 }
 /* A cleanup failure must stop traffic, not permanently disable the unrelated
  * microP and gauge. Only an admitted runtime owner may recover this quarantine.
- * Three GPIO clears maximum, at least one second apart. No automatic init. */
+ * Three GPIO clears one second apart, then every three seconds. No automatic init. */
 static void quarantine_bus(LeoTouchState *s)
 {
  if(s->ready){s->ready=0;s->bus_quarantined=1;}
@@ -126,11 +126,15 @@ static void quarantine_bus(LeoTouchState *s)
 static int bus_ready(LeoTouchState *s)
 {
  if(s->ready)return 1;
- if(!s->bus_quarantined||!s->io.recover_bus||s->bus_recovery_attempts>=3U)return 0;
+ if(!s->bus_quarantined||!s->io.recover_bus)return 0;
  uint64_t now=s->io.now_ns(s->io.cookie);
  if(now<s->bus_recovery_after_ns)return 0;
- s->bus_recovery_after_ns=now>UINT64_MAX-1000000000ULL?UINT64_MAX:now+1000000000ULL;
- ++s->bus_recovery_attempts;++s->recoveries;
+ /* Three quick clears, then one every 3 s for as long as it takes: a dead bus
+  * means no touch and no backlight, which looks like a dead phone. */
+ uint64_t wait=s->bus_recovery_attempts>=3U?3000000000ULL:1000000000ULL;
+ s->bus_recovery_after_ns=now>UINT64_MAX-wait?UINT64_MAX:now+wait;
+ if(s->bus_recovery_attempts<1000U)++s->bus_recovery_attempts;
+ ++s->recoveries;
  int result=s->io.recover_bus(s->io.cookie);
  if(result==LEO_TOUCH_GPIO_ERROR)s->bus_recovery_attempts=3U; /* mux uncertain */
  if(result!=LEO_TOUCH_OK || (rd(s,LEO_TOUCH_I2C,I2C_STATUS)&(BUS_ACTIVE|WRITE_FULL)))return 0;
@@ -411,4 +415,45 @@ static int auxiliary_read_once(LeoTouchState *s,uint32_t target,uint32_t reg,uin
  }
  r=wait_status(s,1U,BUS_ACTIVE,0U,0);if(r!=LEO_TOUCH_OK)return auxiliary_complete(s,target,r);
  for(uint32_t i=0;i<n;i++)data[i]=result[i];return LEO_TOUCH_OK;
+}
+/* BMA150 behind the microP (HTC microp_new_cmd=0 command set). The caller
+ * spaces its transfers, so nothing here sleeps on a healthy bus. */
+#define GSENSOR_SPACING_NS 1500000ULL
+static int gsensor_gate(LeoTouchState *s)
+{
+ uint64_t now;
+ if(!s->ready || s->last_contacts)return LEO_TOUCH_NOT_READY;
+ now=s->io.now_ns(s->io.cookie);
+ if(now<s->transfer_start_ns || now-s->transfer_start_ns<GSENSOR_SPACING_NS)return LEO_TOUCH_NOT_READY;
+ return gpio_high(s,92U)>0?LEO_TOUCH_OK:LEO_TOUCH_NOT_READY;
+}
+static int gsensor_register(uint32_t reg)
+{return reg==0x0aU || reg==0x14U || reg==0x15U;}
+int leo_touch_gsensor_write(LeoTouchState *s,uint32_t cmd,const uint8_t *data,uint32_t n)
+{
+ int r;
+ if(!s||!data||!((cmd==0x21U&&n==1U&&data[0]<=1U)||(cmd==0x76U&&n==1U&&data[0]==1U)||
+   (cmd==0x74U&&n==1U&&gsensor_register(data[0]))||(cmd==0x73U&&n==2U&&gsensor_register(data[0]))))return LEO_TOUCH_ARGUMENT;
+ r=gsensor_gate(s);if(r!=LEO_TOUCH_OK)return r;
+ r=auxiliary_complete(s,0x66U,auxiliary_write_once(s,0x66U,cmd,data,n));
+ if(r==LEO_TOUCH_OK)bus_progress(s);
+ return r;
+}
+int leo_touch_led_write(LeoTouchState *s,uint32_t mode)
+{
+ int r;uint8_t data[2]={0,(uint8_t)mode};
+ if(!s||mode>3U)return LEO_TOUCH_ARGUMENT;
+ r=gsensor_gate(s);if(r!=LEO_TOUCH_OK)return r;
+ r=auxiliary_complete(s,0x66U,auxiliary_write_once(s,0x66U,0x51U,data,2U));
+ if(r==LEO_TOUCH_OK)bus_progress(s);
+ return r;
+}
+int leo_touch_gsensor_read(LeoTouchState *s,uint32_t cmd,uint8_t *data,uint32_t n)
+{
+ int r;
+ if(!s||!data||n!=2U||!(cmd==0x75U||(cmd>=0x77U&&cmd<=0x79U)))return LEO_TOUCH_ARGUMENT;
+ r=gsensor_gate(s);if(r!=LEO_TOUCH_OK)return r;
+ r=auxiliary_read_once(s,0x66U,cmd,data,n);
+ if(r==LEO_TOUCH_OK)bus_progress(s);
+ return r;
 }

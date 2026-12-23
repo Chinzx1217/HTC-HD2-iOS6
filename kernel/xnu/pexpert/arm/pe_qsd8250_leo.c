@@ -314,6 +314,7 @@ int ios7leo_fatal_report(unsigned int category, unsigned int callsite,
  unsigned int values[4]={pc,lr,far,fsr};
  if(leo_fatal_active)return 0;
  leo_fatal_active=1;
+ {extern void ios6leo_motor_kill(void);ios6leo_motor_kill();} /* nothing would stop the vibration any more */
  /* Once the actual RAM sink exists, normal console output must not overwrite
   * the first red report. Original panic formatter/control flow is retained. */
  if(gPESocDispatch.uart_putc==ios7leo_debug_putc)

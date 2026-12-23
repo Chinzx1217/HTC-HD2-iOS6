@@ -65,7 +65,7 @@ def main():
     stubs = out / 'stubs'
     stubs.mkdir(parents=True, exist_ok=True)
     log, objects = [], []
-    for name in ('policy.c', 'daemon.c', 'statusbar.c', 'clock.c', 'pictures.c', 'entry.c'):
+    for name in ('policy.c', 'daemon.c', 'statusbar.c', 'clock.c', 'pictures.c', 'save.c', 'helpers.c', 'entry.c'):
         obj = out / (name + '.o')
         wb.run([wb.LLVM / 'clang.exe', '-target', 'armv7-apple-ios6.0', '-nostdinc', '-marm', '-std=c11', '-ffreestanding',
                 '-fno-builtin', '-fPIE', '-fstack-protector-strong', '-Oz', '-Wall', '-Wextra', '-Werror',
