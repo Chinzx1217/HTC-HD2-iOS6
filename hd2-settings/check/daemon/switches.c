@@ -7,7 +7,7 @@
  * as OPEN and read back, and only then anything risky is switched on. The orderly end writes CLEAN with the values in use. A start that
  * finds OPEN had a crash, a hang or a lost battery before it: then the defaults count and what the user had
  * switched on is forgotten. What the user switched off by hand stays off.
- *   Defaults: GPU and Fast Drawing on, Faster Picture on if the boot arguments carry the mark, everything else off.
+ *   Defaults: GPU and Fast Drawing on, Faster Picture off, on only if the boot arguments carry leo_show3_on=1, everything else off.
  *   After one bad end: also without Fast Drawing and Faster Picture. After two or more in a row: also without the GPU, which then stays
  *   off, also through orderly ends, until the user switches it on. An orderly end sets the count back.
  *   The record cannot be written: nothing risky goes on by itself, because the next crash could not be noticed.
@@ -88,7 +88,7 @@ static int set(leo_u32 key, leo_u32 level)
  * may be cut off and does not count, so the mark has to stand in front. */
 static int marked(void)
 {
-	static const char mark[] = "leo_show3_row=1";
+	static const char mark[] = "leo_show3_on=1";
 	char line[257];
 	leo_size n = 256, i, k;
 	if (sysctlbyname("kern.bootargs", line, &n, 0, 0) || !n || n > 256) return 0;

@@ -31,6 +31,8 @@ enum { SCREENS_KNOWN = 1, SCREENS_SAME = 2 }; /* same = one picture chosen for l
 typedef struct { leo_u32 magic, fails, older[14]; struct leo_clean_record clean; } Boot; /* at LEO_CLEAN_AT */
 typedef char Places[sizeof(struct leo_clean_record) == 64 && sizeof(Boot) == LEO_CLEAN_AT + 64 ? 1 : -1];
 typedef struct { leo_u32 mode, uid, gid, name, size; } Entry;
+enum { LATER, DAMAGED, WHOLE };        /* unpack: could not be read or put back, wrong contents, all of it is back */
+enum { NOT_OURS = 2 };                 /* put_file: a place that this start does not keep */
 extern int sysctlbyname(const char *, void *, leo_size *, void *, leo_size);
 extern void *opendir(const char *);
 extern Dirent *readdir(void *);
@@ -63,6 +65,12 @@ static Request request;
 static Answer answer;
 static leo_u32 half, sequence, saved_check, saved_signature, seen_signature, fails;
 static int ready, settled;
+static int hold;               /* the settings on the card are good, but not (all) in use: nothing may be written over them */
+static int to_mark, same_screens;
+extern leo_u32 leo_ms(void);   /* daemon.c */
+enum { WAIT_MS = 7000 };       /* the kernel lets SpringBoard wait 8000 */
+static leo_u32 board_seen;
+static int board;
 static Boot sector0;            /* as it is on the card, once it was read */
 static Time wallpaper[2];      /* pictures made by this program at boot are not settings */
 static const char *const bitmaps[2] = { "LockBackground.cpbitmap", "HomeBackground.cpbitmap" };
@@ -80,7 +88,9 @@ static int call(leo_u32 op, leo_u32 sector)
 	request.op = op;
 	request.sector = sector;
 	answer.result = -1;
-	return sysctlbyname("kern.leosave", &answer, &n, &request, sizeof request) || n != sizeof answer ? -1 : answer.result;
+	if (sysctlbyname("kern.leosave", &answer, &n, &request, sizeof request) || n != sizeof answer) return -1;
+	if (!board && answer.starts) { board = 1; board_seen = leo_ms(); }
+	return answer.result;
 }
 
 static leo_u32 length(const char *s) { leo_u32 n = 0; while (s[n]) ++n; return n; }
@@ -125,6 +135,7 @@ static void one(Walk *w, const char *path, const Stat *s)
 {
 	leo_u32 kind = s->mode & 0170000, n = length(path) + 1, size = (leo_u32)s->size;
 	if ((kind != 0100000 && kind != 0120000) || s->size > FILE_LIMIT || ends(path, "-shm") || ends(path, ".leo")) return;
+	if (ends(path, "/TrustStore.sqlite3") || ends(path, "/TrustStore.sqlite3-journal") || ends(path, "/TrustStore.sqlite3-wal")) return; /* clock.c makes it at every start */
 	if (ends(path, "MediaLibrary.sqlitedb")) {
 		char log[PATH];
 		Stat l;
@@ -237,8 +248,8 @@ static int put_file(const Entry *e, const char *path, const unsigned char *data)
 		while (places[i][k] && places[i][k] == path[k]) ++k;
 		if (!places[i][k] && path[k] == '/') known = k;
 	}
-	if (!known) return 0;
-	for (leo_u32 i = 0; path[i]; ++i) if (path[i] == '.' && path[i + 1] == '.' && path[i + 2] == '/') return 0;
+	if (!known) return NOT_OURS;
+	for (leo_u32 i = 0; path[i]; ++i) if (path[i] == '.' && path[i + 1] == '.' && path[i + 2] == '/') return NOT_OURS;
 	for (leo_u32 i = known; path[i]; ++i) {
 		dir[0] = 0;
 		if (path[i] != '/') continue;
@@ -267,11 +278,14 @@ static int put_file(const Entry *e, const char *path, const unsigned char *data)
 	/* leftovers of the database that was here before must not be applied to this one */
 	if (!ends(path, old[0]) && !ends(path, old[2]))
 		for (int i = 0; i < 3; ++i) if (join(other, path, old[i])) (void)unlink(other);
+	/* the picture made at boot was replaced by a saved one, perhaps within the same second */
+	for (int i = 0; i < 2; ++i) if (ends(path, bitmaps[i])) (void)memset(&wallpaper[i], 0, sizeof wallpaper[i]);
 	return 1;
 }
 
-static leo_u32 unpack(const Header *h, leo_u32 at)
+static int unpack(const Header *h, leo_u32 at, leo_u32 *count)
 {
+	int result = LATER;
 	unsigned char *packed = malloc(h->packed + 512), *raw = malloc(h->raw);
 	leo_u32 files = 0;
 	unsigned long n = h->raw;
@@ -281,17 +295,23 @@ static leo_u32 unpack(const Header *h, leo_u32 at)
 			(void)memcpy(packed + got, answer.data, 512);
 			got += 512;
 		}
+		if (got >= h->packed) result = DAMAGED;
 		if (got >= h->packed && !uncompress(raw, &n, packed, h->packed) && n == h->raw && (leo_u32)crc32(0, raw, h->raw) == h->check) {
 			leo_u32 p = 0;
+			result = WHOLE;
 			while (p + sizeof(Entry) <= h->raw) {
 				Entry e;
 				(void)memcpy(&e, raw + p, sizeof e);
 				p += sizeof e;
 				if (e.name < 2 || e.name > PATH || e.name > h->raw - p || e.size > h->raw - p - e.name || raw[p + e.name - 1]) break;
-				files += (leo_u32)put_file(&e, (const char *)raw + p, raw + p + e.name);
+				(void)call(OPEN, 0);    /* only to see when SpringBoard starts; the card is not asked */
+				int put = put_file(&e, (const char *)raw + p, raw + p + e.name);
+				if (!put) result = LATER;       /* no room or a file that cannot be replaced */
+				else if (put != NOT_OURS) ++files;
 				p += e.name + e.size;
 			}
-			if (files && h->screens == (SCREENS_KNOWN | SCREENS_SAME)) { /* the boot picture made a moment ago is not wanted */
+			if (files && h->screens == (SCREENS_KNOWN | SCREENS_SAME)) { /* a boot picture is not wanted */
+				same_screens = 1;
 				(void)unlink(SPRINGBOARD "HomeBackground.cpbitmap");
 				(void)unlink(SPRINGBOARD "HomeBackgroundThumbnail.jpg");
 			}
@@ -299,7 +319,8 @@ static leo_u32 unpack(const Header *h, leo_u32 at)
 	}
 	free(packed);
 	free(raw);
-	return files;
+	*count = files;
+	return result;
 }
 
 static struct leo_clean_record mine;    /* what switches.c wrote last in this run */
@@ -356,16 +377,18 @@ int leo_save_restore(void)
 	sectors = answer.sectors;
 	if (result || sectors < 64) {
 		say("leo-save: no HD2SAVE.BIN", (leo_u32)-result, sectors);
-		if (storage && !kept) mark();
+		to_mark = storage && !kept;
 		leo_location_keys();
-		(void)call(RESTORED, 0);
 		return 0;
 	}
 	room = (sectors - 1) / 2 - 1;
-	read_boot(call(READ, 0));
+	int unread = call(READ, 0);
+	read_boot(unread);
+	hold = unread != 0;
 	fails = sector0.fails;
 	for (leo_u32 i = 0; i < 2; ++i) {
 		good[i] = !call(READ, start_of(i, sectors));
+		if (!good[i]) hold = 1;
 		(void)memcpy(&h[i], answer.data, sizeof h[i]);
 		good[i] = good[i] && h[i].magic == SAVE_MAGIC && h[i].raw && h[i].raw <= RAW_MAX && h[i].packed && h[i].packed <= room * 512;
 	}
@@ -375,30 +398,50 @@ int leo_save_restore(void)
 		else half = 1;
 		ready = 1;
 		leo_location_keys();
-		(void)call(RESTORED, 0);
 		say("leo-save: permanent storage has the settings, nothing put back", files, fails);
 		return 0;
 	}
 	if (good[half]) {
 		leo_u32 use = fails == 2 && good[!half] ? !half : half;
 		sequence = h[half].sequence;
-		write_boot(fails + 1);
-		if (fails < 3) files = unpack(&h[use], start_of(use, sectors));
-		if (files && use == half) saved_check = h[use].check + h[use].screens;
-		if (storage && !files && fails < 3 && good[!use]) files = unpack(&h[!use], start_of(!use, sectors)); /* there is no second chance */
+		if (!unread) write_boot(fails + 1);
+		int result = LATER;
+		if (fails < 3) result = unpack(&h[use], start_of(use, sectors), &files);
+		if (result == WHOLE && use == half) saved_check = h[use].check + h[use].screens;
+		if (result == DAMAGED && good[!use]) {
+			result = unpack(&h[!use], start_of(!use, sectors), &files);
+			if (result == WHOLE) half = (leo_u32)!use;   /* the next save goes over the damaged one */
+		}
+		if (result == LATER) hold = 1;
+		else if (result == DAMAGED && !hold) half = 1;       /* nothing good on the card */
 	} else half = 1; /* nothing yet: the first save goes into half 0 */
 	ready = 1;
-	if (storage) mark();
+	to_mark = storage && !hold;
 	leo_location_keys();
-	(void)call(RESTORED, 0);
 	say("leo-save: files put back, boots that did not settle:", files, fails);
+	if (hold) say("leo-save: NOT ALL is back, nothing will be saved in this start", files, fails);
 	return files != 0;
 }
 
+/* everything is in its place: SpringBoard may start. 1 = SpringBoard did not wait that long, it has read the old files */
+int leo_save_release(void)
+{
+	if (to_mark) mark();
+	to_mark = 0;
+	(void)call(RESTORED, 0);
+	return board && leo_ms() - board_seen >= WAIT_MS;
+}
+
+/* 1 = one picture chosen for both screens: there is no file for the home screen then */
+int leo_save_one_picture(void) { return same_screens; }
+
+void leo_save_say(const char *what, leo_u32 a, leo_u32 b) { say(what, a, b); }
+
 /* after the boot pictures were made: remember them, so that they are not taken for a choice of the user */
-void leo_save_wallpapers(void)
+void leo_save_wallpapers(int which)
 {
 	for (int i = 0; i < 2; ++i) {
+		if (!(which >> i & 1)) continue;
 		char path[PATH];
 		Stat s;
 		if (join(path, "/private/var/mobile/Library/SpringBoard/", bitmaps[i]) && !lstat(path, &s)) wallpaper[i] = s.mtime;
@@ -465,7 +508,7 @@ void leo_save_tick(int last)
 		starts = answer.starts;
 	}
 	if (last && settled == 0 && ticks > 20) write_boot(0); /* switched off by the user: the system worked */
-	if (!last && ticks % SCAN_TICKS) return;
+	if (hold || (!last && ticks % SCAN_TICKS)) return;
 	leo_u32 now = look(&w);
 	if (now != saved_signature && (last || (now == seen_signature && !rest && ticks > 30))) {
 		save(now);

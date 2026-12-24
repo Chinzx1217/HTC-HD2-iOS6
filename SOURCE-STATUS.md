@@ -10,7 +10,7 @@ These folders are our work after the kernel tree in `kernel/`. Most are patches:
 
 | Folder | What | State |
 |---|---|---|
-| `gpu-gl/` | our own OpenGL ES engine and the Adreno 200 driver: the GPU draws the home screen | Phone. Known problem: flicker with fast drawing. After a start it is switched on with the serial command `gpu ios on` |
+| `gpu-gl/` | our own OpenGL ES engine and the Adreno 200 driver: the GPU draws the home screen | Phone. Known problem: flicker with fast drawing. The GPU switch in Settings > HTC HD2 works on the phone |
 | `gpu-rect/`, `gpu-surfaces/`, `gpu-speed/`, `gpu-memory/`, `gpu-readonly/`, `gpu-wake/`, `gpu-fpsasync/` | kernel side of the GPU, timing, less waiting | In the kernel on the phone |
 | `gpu-rows/` | rows of surfaces that the GPU reads without a copy (`leo_surface_row=128`) | Emulator |
 | `show3/` | two staging buffers against the flicker (`leo_show3=1`) | Experimental: PC test; built into an emulator kernel, not proven on the phone |
@@ -29,7 +29,7 @@ These folders are our work after the kernel tree in `kernel/`. Most are patches:
 | `weather/` | Apple's Weather app with data from open-meteo.com | Emulator, and a PC test |
 | `hd2-settings/mem/` | parts of the settings page: memory, GPS switch | Experimental. Not the whole page: the base of the page is not here yet |
 | `gps/` | GPS for iOS (`leo_gps=1`) | The GPS test on the phone receives. The Location Services switch does not work |
-| `hd2-settings/check/` | Hardware Check, risky switches that are kept only through a normal shutdown (`kern.leocheck`). `made/panel/` and `daemon-src/` are the whole settings page and its program | Hardware Check: used on the phone. Protection after a crash: emulator only |
+| `hd2-settings/check/` | Hardware Check, risky switches that are kept only through a normal shutdown (`kern.leocheck`). `made/panel/` and `daemon-src/` are the whole settings page and its program. `test/start/` tests on the PC how pictures and settings come back | Hardware Check, the GPU switch and the right home picture from the first moment: phone. Protection after a crash: emulator only |
 | `statusbar/` | airplane mode: `kernel/apply.py` (`leo_air=1`) and a small program that switches Wi-Fi with it | Phone |
 | `light/next/` | light and proximity sensor. `leo_als=1` only reads, `leo_als=2` gives iOS the values, `leo_prox=1` proximity | Emulator and PC tests; phone test outstanding. Auto-brightness has no effect |
 | `light/led/` | the kernel makes the blink of the notification light itself; on the phone, the microcontroller's own blink gave no light | Being tested on the phone |

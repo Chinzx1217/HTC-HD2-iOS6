@@ -18,20 +18,20 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 
 ## Progress
 
-State of 24 December 2026: **16 of 35 functions work on our phone**, 7 more work partly.
+State of 25 December 2026: **17 of 35 functions work on our phone**, 6 more work partly.
 
-<img src="images/progress.svg" width="100%" alt="Works 16, Partly 7, Emulator only 4, In work 6, Not yet 2">
+<img src="images/progress.svg" width="100%" alt="Works 17, Partly 6, Emulator only 4, In work 6, Not yet 2">
 
 <table>
-<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Works</b></td><td align="right"><b>16</b></td><td>confirmed on our phone</td></tr>
-<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Partly</b></td><td align="right"><b>7</b></td><td>works on the phone, with a known fault</td></tr>
+<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Works</b></td><td align="right"><b>17</b></td><td>confirmed on our phone</td></tr>
+<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Partly</b></td><td align="right"><b>6</b></td><td>works on the phone, with a known fault</td></tr>
 <tr><td nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Emulator only</b></td><td align="right"><b>4</b></td><td>passed in the emulator, not confirmed on the phone</td></tr>
 <tr><td nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>In work</b></td><td align="right"><b>6</b></td><td>being written, repaired or tested</td></tr>
 <tr><td nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Not yet</b></td><td align="right"><b>2</b></td><td>not possible yet</td></tr>
 </table>
 
 **Being tested on the phone now:** repairs for the flicker, the headphones, the back key and the notification light. No result yet.<br>
-**Next:** Bluetooth pairing, settings that come back in time, smoother YouTube, camera, hardware video.
+**Next:** Bluetooth pairing, smoother YouTube, camera, hardware video.
 
 [Changelog](CHANGELOG.md) | [State of every source folder](SOURCE-STATUS.md)
 
@@ -44,11 +44,11 @@ State of 24 December 2026: **16 of 35 functions work on our phone**, 7 more work
 <tr><td width="640"><img src="images/icons/power.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Home and power keys</b><br>Screen off and on. Switching the phone off was seen in the emulator only</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/battery.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Battery and charging</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/check.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Hardware Check</b><br>Tests the parts of the phone, in Settings</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
-<tr><td width="640"><img src="images/icons/settings.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Settings kept after a restart</b><br>They come back late, so the home screen can first show the picture of the lock screen. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/settings.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Settings kept after a restart</b><br>The home screen shows the right picture from the first moment</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/shield.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Protection after a crash</b><br>Starts again with safe settings</td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
 <tr><td width="640"><img src="images/icons/clock.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Clock set over Wi-Fi</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
 <tr><th align="left">Picture</th><th align="left">State</th></tr>
-<tr><td width="640"><img src="images/icons/picture.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Home screen drawn by the GPU</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/picture.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Home screen drawn by the GPU</b><br>With a switch in Settings &gt; HTC HD2</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/fast.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Faster Picture</b><br>Flickers. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
 <tr><td width="640"><img src="images/icons/film.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Video played by the hardware</b></td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
 <tr><th align="left">Sound</th><th align="left">State</th></tr>
@@ -62,7 +62,7 @@ State of 24 December 2026: **16 of 35 functions work on our phone**, 7 more work
 <tr><td width="640"><img src="images/icons/airplane.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Airplane mode</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/globe.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Safari with HTTPS</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
 <tr><td width="640"><img src="images/icons/bluetooth.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Bluetooth</b><br>Finds devices nearby. Pairing fails</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
-<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>The GPS test receives. A repair for the Location Services switch is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>The GPS test receives. Location Services is off after every start to save the battery. A repair for its switch is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
 <tr><td width="640"><img src="images/icons/usb.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>USB serial monitor</b><br>For development</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/phone.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Calls, SMS, mobile data</b></td><td width="180" nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Not yet</td></tr>
 <tr><th align="left">Sensors and camera</th><th align="left">State</th></tr>

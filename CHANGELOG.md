@@ -4,6 +4,26 @@
 
 This page is about the source. There is no download yet.
 
+## 25 December 2026
+
+Works on the phone:
+
+- **The home screen shows the right picture from the first moment.** The two default pictures are now made before the settings come back, and a picture you chose replaces them.
+- **The GPU switch** in Settings > HTC HD2 is on after a start and can be used.
+
+Also new in the source (`hd2-settings/check/daemon-src/`), tested on the PC only:
+
+- If the settings come back later than the home screen waits, it is told to read its pictures again.
+- The default lock screen picture is no longer saved as if you had chosen it.
+- If the memory card cannot be read at a start, nothing is written over the saved settings. If the newer save is damaged, the older one is used.
+
+Changed in the source, no result from the phone yet:
+
+- Location Services is off after every start to save the battery. While the phone runs, it stays as you set it.
+- Faster Picture is off by default, because it makes the screen flicker. The boot argument `leo_show3_on=1` turns it on by default.
+
+The PC tests are in `hd2-settings/check/test/start/`.
+
 ## 24 December 2026, night
 
 Written for our phone tonight. **Apart from the phone results below, seen in the emulator only.**
@@ -37,7 +57,7 @@ Known faults:
 - Headphones: left and right sound the same.
 - YouTube: films are a bit choppy and load slowly; the picture always lies on its side.
 - The screen flickers with Faster Picture, the back key does not work, and the notification light does not blink.
-- Settings come back late after a start, so the home screen can show the picture of the lock screen.
+- Settings come back late after a start, so the home screen can show the picture of the lock screen. Repaired on 25 December, see above.
 - The Location Services switch does not work.
 - The buttons of the YouTube player had to be held for about one second. The source has a change for this; it is not confirmed on the phone.
 - Bluetooth: pairing fails.

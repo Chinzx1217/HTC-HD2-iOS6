@@ -6,7 +6,10 @@
  * leo_location_keys: Apple's locationd reads a serial receiver when its own settings file names one. The file is one of those that
  * leo-save puts back, so a copy on the root volume would be replaced by the saved one: the names are added after that, before
  * SpringBoard starts, and only when this kernel made the device (leo_gps=1). Everything else in the file stays; it is written only when
- * something is missing. */
+ * something is missing.
+ *
+ * The switch Location Services is off after every start, to save the battery. While the phone runs
+ * it stays as it was set. The save holds what it was, and locationd may start before or after the files are back: so it is off in them. */
 #include "runtime_abi.h"
 #include "leo_gps.h"
 typedef struct { int sec, nsec; } Time;
@@ -27,6 +30,7 @@ extern leo_bool CFEqual(CFTypeRef, CFTypeRef);
 #define FOLDER "/private/var/mobile/Library/Preferences/"
 #define PAGE FOLDER "org.htcleo.hd2settings.plist"
 #define LOCATION FOLDER "com.apple.locationd.plist"
+#define LOCATION2 FOLDER "com.apple.locationd.notbackedup.plist"
 enum { FILE_MAX = 32768, BINARY = 200, MOBILE = 501 };
 static unsigned char bytes[FILE_MAX + 1];
 
@@ -100,37 +104,46 @@ void leo_gps_tick(void)
 }
 
 /* ---- Apple's settings ---- */
-void leo_location_keys(void)
+/* missing: also what is not in the file yet, and the file itself. Else only values that are there are changed */
+static void change(const char *path, const char *other, const char *add, leo_size size, const char *const *names, int count, int missing)
 {
-	static const char add[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>NmeaDeviceName</key><string>/dev/cu.leogps</string>"
-		"<key>NmeaHorizontalAccuracy</key><integer>30</integer><key>AutoShutdownDelay</key><integer>3</integer></dict></plist>";
-	static const char *const names[] = { "NmeaDeviceName", "NmeaHorizontalAccuracy", "AutoShutdownDelay" };
-	struct leo_gps_state now;
 	Stat s;
 	int changed = 0;
-	if (look(&now) || !(now.have & LEO_GPS_FOR_IOS)) return;
-	int there = !lstat(LOCATION, &s);
+	int there = !lstat(path, &s);
 	if (there && ((s.mode & 0170000) != 0100000 || s.size > FILE_MAX)) return;
-	CFTypeRef ours = parse((const unsigned char *)add, sizeof add - 1), old = there ? load(LOCATION) : ours;
+	if (!there && !missing) return;
+	CFTypeRef ours = parse((const unsigned char *)add, size), old = there ? load(path) : ours;
 	CFMutableDictionaryRef list = ours && old ? CFDictionaryCreateMutableCopy(0, 0, old) : 0;    /* a file that cannot be read stays as it is */
-	for (unsigned i = 0; list && i < sizeof names / sizeof *names; ++i) {
+	for (int i = 0; list && i < count; ++i) {
 		CFStringRef name = CFStringCreateWithCString(0, names[i], LEO_CF_ASCII);
 		CFTypeRef v = name ? CFDictionaryGetValue(ours, name) : 0, is = name ? CFDictionaryGetValue(list, name) : 0;
-		if (v && !(is && CFEqual(is, v))) { CFDictionarySetValue(list, name, v); changed = 1; }
+		if (v && (is || missing) && !(is && CFEqual(is, v))) { CFDictionarySetValue(list, name, v); changed = 1; }
 		if (name) CFRelease(name);
 	}
 	CFTypeRef data = list && (changed || !there) ? CFPropertyListCreateData(0, list, BINARY, 0, 0) : 0;
-	LeoFILE *f = data ? fopen(LOCATION ".leo", "wb") : 0;
+	LeoFILE *f = data ? fopen(other, "wb") : 0;
 	if (f) {
 		leo_size n = (leo_size)CFDataGetLength(data);
 		int bad = fwrite(CFDataGetBytePtr(data), 1, n, f) != n;
 		bad |= fclose(f) != 0;
-		bad |= chown(LOCATION ".leo", there ? s.uid : MOBILE, there ? s.gid : MOBILE) != 0;
-		bad |= chmod(LOCATION ".leo", there ? (unsigned short)(s.mode & 07777) : 0644) != 0;
-		if (bad || rename(LOCATION ".leo", LOCATION)) (void)unlink(LOCATION ".leo");
+		bad |= chown(other, there ? s.uid : MOBILE, there ? s.gid : MOBILE) != 0;
+		bad |= chmod(other, there ? (unsigned short)(s.mode & 07777) : 0644) != 0;
+		if (bad || rename(other, path)) (void)unlink(other);
 	}
 	if (data) CFRelease(data);
 	if (list) CFRelease(list);
 	if (old && old != ours) CFRelease(old);
 	if (ours) CFRelease(ours);
+}
+void leo_location_keys(void)
+{
+	static const char add[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>NmeaDeviceName</key><string>/dev/cu.leogps</string>"
+		"<key>NmeaHorizontalAccuracy</key><integer>30</integer><key>AutoShutdownDelay</key><integer>3</integer></dict></plist>";
+	static const char *const names[] = { "NmeaDeviceName", "NmeaHorizontalAccuracy", "AutoShutdownDelay" };
+	static const char off[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>LocationServicesEnabled</key><integer>0</integer></dict></plist>";
+	static const char *const enabled[] = { "LocationServicesEnabled" };
+	struct leo_gps_state now;
+	change(LOCATION, LOCATION ".leo", off, sizeof off - 1, enabled, 1, 0);
+	change(LOCATION2, LOCATION2 ".leo", off, sizeof off - 1, enabled, 1, 0);
+	if (!look(&now) && now.have & LEO_GPS_FOR_IOS) change(LOCATION, LOCATION ".leo", add, sizeof add - 1, names, 3, 1);
 }

@@ -49,6 +49,9 @@ static leo_u64 seconds(const LeoTimebase *tb) {
  whole*=tb->numer;rest=rest*tb->numer/1000000000ULL;
  return whole>(~(leo_u64)0)-rest?~(leo_u64)0:whole+rest;
 }
+static leo_u32 since(leo_u64 begin,const LeoTimebase *tb){return (leo_u32)((mach_absolute_time()-begin)*tb->numer/tb->denom/1000000ULL);}
+leo_u32 leo_ms(void);
+leo_u32 leo_ms(void){static LeoTimebase tb;if(!tb.denom)(void)mach_timebase_info(&tb);return tb.denom?since(0,&tb):0;}
 typedef struct {int pid,phase;leo_u64 deadline;} Child;
 static void child_cancel(Child *c,leo_u64 now) {
  if(c->pid>0&&!c->phase){(void)kill(c->pid,15);c->phase=1;c->deadline=now+2;}
@@ -71,7 +74,7 @@ extern int leo_statusbar_tick(void);
 extern void leo_clock_tick(int connected);
 extern void leo_roots_install(void);
 extern void leo_wallpaper_install(void), leo_wallpaper_tick(void);
-extern void leo_save_tick(int last);
+extern void leo_save_tick(int last), leo_save_say(const char *, leo_u32, leo_u32);
 extern void leo_switches_boot(void), leo_switches_tick(int last); /* switches.c */
 extern void leo_plain_tick(void), leo_gps_tick(void);
 extern void leo_helpers_tick(void), leo_helpers_stop(void);
@@ -93,8 +96,11 @@ int main(void) {
   keys_release(&keys);return 1;
  }
  (void)signal(15,stop_signal);(void)signal(2,stop_signal);
+ leo_u64 begin=mach_absolute_time();
  leo_switches_boot();
+ leo_u32 switched=since(begin,&tb);
  leo_wallpaper_install();
+ leo_save_say("leo-daemon: ms until the switches were on, until all was back:",switched,since(begin,&tb));
  leo_roots_install();
  while(!stopping){
   leo_u64 now=seconds(&tb);child_poll(&child,&policy,now);

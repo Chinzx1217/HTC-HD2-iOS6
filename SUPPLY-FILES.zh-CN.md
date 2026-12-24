@@ -54,7 +54,7 @@ GPU 微码已经在源码里，并附有它自己的授权，不用另外找。
 - `winkey` 在这里还没有编译脚本，`winkey\back-keyboard` 已经有。
 - `youtube\tools\card_app.py` 仍需要全部图片，还不能跳过你没有的图片。
 - `out\b12_install.py` 只接受我们自己编译的文件，而那些文件没有公开。自己编译的话，请用每个功能的 `card_….py`。
-- `hd2-settings\check\tools\card_page.py` 会把卡里的程序和我们的旧版本（`next`、`b8`、`mem`、`b11`）比较，没有那些文件就会停止。`make_panel.py` 和 `make_daemon.py` 需要旧源码 `b11`，这里没有；它们的结果在 `made\panel` 和 `daemon-src`。
+- `hd2-settings\check\tools\card_page.py` 会把卡里的程序和我们的旧版本（`next`、`b8`、`mem`、`b11`）比较，没有那些文件就会停止。`make_panel.py` 和 `make_daemon.py` 需要旧源码 `b11`，这里没有；它们的结果在 `made\panel` 和 `daemon-src`。12 月 25 日的修复是之后直接加进 `daemon-src` 的，运行 `make_daemon.py` 会把它们去掉。
 - 还没有人用全新下载的仓库完整编译过。缺什么，欢迎反馈。
 
 不要公开 `HD2WIFI.CFG`、你的 `ROOTFS.HFS` 或还原文件：里面有你的 Wi-Fi 密钥、苹果的文件或你的数据。

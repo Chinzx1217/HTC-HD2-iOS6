@@ -18,20 +18,20 @@
 
 ## 进度
 
-2026 年 12 月 24 日：**35 项功能里，16 项已在我们的真机上可用**，另外 7 项部分可用。
+2026 年 12 月 25 日：**35 项功能里，17 项已在我们的真机上可用**，另外 6 项部分可用。
 
-<img src="images/progress.svg" width="100%" alt="可用 16，部分可用 7，仅模拟器 4，开发中 6，还不能用 2">
+<img src="images/progress.svg" width="100%" alt="可用 17，部分可用 6，仅模拟器 4，开发中 6，还不能用 2">
 
 <table>
-<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>可用</b></td><td align="right"><b>16</b></td><td>已在我们的真机上确认</td></tr>
-<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>部分可用</b></td><td align="right"><b>7</b></td><td>真机能用，但有已知问题</td></tr>
+<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>可用</b></td><td align="right"><b>17</b></td><td>已在我们的真机上确认</td></tr>
+<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>部分可用</b></td><td align="right"><b>6</b></td><td>真机能用，但有已知问题</td></tr>
 <tr><td nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>仅模拟器</b></td><td align="right"><b>4</b></td><td>在模拟器通过，真机还没有确认</td></tr>
 <tr><td nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>开发中</b></td><td align="right"><b>6</b></td><td>正在编写、修复或测试</td></tr>
 <tr><td nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>还不能用</b></td><td align="right"><b>2</b></td><td>目前做不到</td></tr>
 </table>
 
 **正在真机测试：** 闪屏、耳机、返回键、通知灯的修复，还没有结果。<br>
-**接下来：** 蓝牙配对、及时恢复设置、更流畅的 YouTube、相机、硬件播放视频。
+**接下来：** 蓝牙配对、更流畅的 YouTube、相机、硬件播放视频。
 
 [更新记录](CHANGELOG.zh-CN.md) | [每个源码文件夹的状态](SOURCE-STATUS.zh-CN.md)
 
@@ -44,11 +44,11 @@
 <tr><td width="640"><img src="images/icons/power.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Home 键和电源键</b><br>熄屏和亮屏。关机只在模拟器看过</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/battery.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>电量和充电</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/check.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>硬件检查</b><br>在“设置”里检查手机各部分</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
-<tr><td width="640"><img src="images/icons/settings.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>重启后保留设置</b><br>恢复得比较晚，主屏幕可能先显示锁屏的壁纸。修复正在真机测试</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
+<tr><td width="640"><img src="images/icons/settings.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>重启后保留设置</b><br>主屏幕一开始就显示正确的壁纸</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/shield.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>崩溃后的保护</b><br>用安全的设置重新开机</td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 仅模拟器</td></tr>
 <tr><td width="640"><img src="images/icons/clock.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>联网自动对时</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 仅模拟器</td></tr>
 <tr><th align="left">画面</th><th align="left">状态</th></tr>
-<tr><td width="640"><img src="images/icons/picture.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>由 GPU 画主屏幕</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
+<tr><td width="640"><img src="images/icons/picture.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>由 GPU 画主屏幕</b><br>在“设置”&gt;“HTC HD2”里有开关</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/fast.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>加快画面</b><br>会闪屏。修复正在真机测试</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
 <tr><td width="640"><img src="images/icons/film.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>硬件播放视频</b></td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 开发中</td></tr>
 <tr><th align="left">声音</th><th align="left">状态</th></tr>
@@ -62,7 +62,7 @@
 <tr><td width="640"><img src="images/icons/airplane.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>飞行模式</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/globe.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Safari 上网（HTTPS）</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 仅模拟器</td></tr>
 <tr><td width="640"><img src="images/icons/bluetooth.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>蓝牙</b><br>能找到附近的设备，配对失败</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
-<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>GPS 测试能收到信号。“定位服务”开关的修复正在真机测试</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
+<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>GPS 测试能收到信号。为了省电，每次开机后“定位服务”都是关闭的。开关的修复正在真机测试</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
 <tr><td width="640"><img src="images/icons/usb.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>USB 串口调试</b><br>开发用</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/phone.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>电话、短信、移动数据</b></td><td width="180" nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 还不能用</td></tr>
 <tr><th align="left">感应器和相机</th><th align="left">状态</th></tr>

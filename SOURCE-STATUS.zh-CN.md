@@ -10,7 +10,7 @@
 
 | 文件夹 | 内容 | 状态 |
 |---|---|---|
-| `gpu-gl/` | 自己写的 OpenGL ES 引擎和 Adreno 200 驱动，由 GPU 画主屏幕 | 真机。已知问题：画面变化快时会闪。每次开机后要用串口命令 `gpu ios on` 打开 |
+| `gpu-gl/` | 自己写的 OpenGL ES 引擎和 Adreno 200 驱动，由 GPU 画主屏幕 | 真机。已知问题：画面变化快时会闪。“设置”>“HTC HD2”里的 GPU 开关在真机可用 |
 | `gpu-rect/`、`gpu-surfaces/`、`gpu-speed/`、`gpu-memory/`、`gpu-readonly/`、`gpu-wake/`、`gpu-fpsasync/` | GPU 的内核部分、计时、减少等待 | 已在真机的内核里 |
 | `gpu-rows/` | GPU 可以直接读取的画面行宽（`leo_surface_row=128`） | 模拟器 |
 | `show3/` | 用两个缓冲区解决闪屏（`leo_show3=1`） | 实验：做过电脑测试，已编进模拟器内核，真机没有证明 |
@@ -29,7 +29,7 @@
 | `weather/` | 苹果“天气”改用 open-meteo.com 的数据 | 模拟器和电脑测试 |
 | `hd2-settings/mem/` | 设置页的一部分：内存、GPS 开关 | 实验。不是完整页面，基础部分还没有放上来 |
 | `gps/` | iOS 的 GPS（`leo_gps=1`） | 真机的 GPS 测试能收到信号，“定位服务”开关还不能用 |
-| `hd2-settings/check/` | 硬件检查，以及只有正常关机才保留的风险开关（`kern.leocheck`）。`made/panel/` 和 `daemon-src/` 是完整的设置页和它的程序 | 硬件检查：已在真机使用。崩溃后的保护：只在模拟器测过 |
+| `hd2-settings/check/` | 硬件检查，以及只有正常关机才保留的风险开关（`kern.leocheck`）。`made/panel/` 和 `daemon-src/` 是完整的设置页和它的程序。`test/start/` 在电脑上测试壁纸和设置怎样恢复 | 硬件检查、GPU 开关、主屏幕一开始就显示正确的壁纸：真机可用。崩溃后的保护：只在模拟器测过 |
 | `statusbar/` | 飞行模式：`kernel/apply.py`（`leo_air=1`），以及跟着开关 Wi-Fi 的小程序 | 真机 |
 | `light/next/` | 光线和距离感应器。`leo_als=1` 只读取，`leo_als=2` 把数值交给 iOS，`leo_prox=1` 是距离 | 模拟器和电脑测试，还没有真机测试。自动亮度没有效果 |
 | `light/led/` | 由内核自己让通知灯闪烁；在真机上，微控制器自己的闪烁没有亮灯 | 正在真机测试 |

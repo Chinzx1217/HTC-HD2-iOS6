@@ -54,7 +54,7 @@ The GPU's microcode is in the source with its own licence. You do not need to lo
 - `winkey` has no build script here yet. `winkey\back-keyboard` has one.
 - `youtube\tools\card_app.py` still needs all pictures. It cannot leave out the ones you do not have.
 - `out\b12_install.py` accepts only our own built files, which are not published. For your own build, use the `card_….py` of each feature.
-- `hd2-settings\check\tools\card_page.py` compares the program on the card with our earlier versions (`next`, `b8`, `mem`, `b11`). Without those files it stops. `make_panel.py` and `make_daemon.py` need the older source `b11`, which is not here; their results are in `made\panel` and `daemon-src`.
+- `hd2-settings\check\tools\card_page.py` compares the program on the card with our earlier versions (`next`, `b8`, `mem`, `b11`). Without those files it stops. `make_panel.py` and `make_daemon.py` need the older source `b11`, which is not here; their results are in `made\panel` and `daemon-src`. The repairs of 25 December were made in `daemon-src` afterwards, so `make_daemon.py` would undo them.
 - Nobody has built this from a fresh copy of the repository yet. Please report what is missing.
 
 Never publish `HD2WIFI.CFG`, your `ROOTFS.HFS`, or undo files: they hold your Wi-Fi key, Apple's files or your data.

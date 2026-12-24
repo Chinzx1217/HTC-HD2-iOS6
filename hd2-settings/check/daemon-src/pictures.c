@@ -148,8 +148,47 @@ static int install(const char *png, const char *temporary, const char *bitmap, u
 extern int leo_save_restore(void), leo_save_kept(void);
 static int kept;
 static leo_u32 lock_sum;               /* of the lock screen file as made here, and as SpringBoard makes it from default.png */
-extern void leo_save_wallpapers(void);
+extern void leo_save_wallpapers(int which);   /* bit 0 lock, 1 home */
+extern int leo_save_release(void);
+extern int leo_save_one_picture(void), unlink(const char *);
 extern int leo_save_boot_picture(int);
+
+/* 1 = the lock screen file is the one that SpringBoard makes from the default picture: nobody chose it */
+static int lock_is_default(void)
+{
+	static const leo_u32 trailer[6] = { 0, W, H, 0, 1, 0xcba43291 };
+	unsigned char *file = malloc(FILE_MAX), *rows = malloc(ROW * H), line[4 * W];
+	leo_u32 want = 0, sum = 0;
+	leo_size n = 0;
+	int same = 0;
+	LeoFILE *f = file && rows ? fopen(PICTURES "1292~iphone.png", "rb") : 0;
+	if (f) {
+		n = fread(file, 1, FILE_MAX, f);
+		(void)fclose(f);
+	}
+	if (n && !decode(file, n, rows) && (f = fopen(DIR "/LockBackground.cpbitmap", "rb"))) {
+		for (int y = 0; y < H; ++y) {
+			const unsigned char *r = rows + y * ROW + 1;
+			for (int x = 0; x < W; ++x) {
+				line[4 * x] = r[3 * x + 2];
+				line[4 * x + 1] = r[3 * x + 1];
+				line[4 * x + 2] = r[3 * x];
+				line[4 * x + 3] = 255;
+			}
+			want = (leo_u32)crc32(want, line, sizeof line);
+		}
+		want = (leo_u32)crc32(want, (const unsigned char *)trailer, sizeof trailer);
+		while ((n = fread(file, 1, FILE_MAX, f)) > 0) sum = (leo_u32)crc32(sum, file, (unsigned)n);
+		(void)fclose(f);
+		same = sum == want;
+	}
+	free(file);
+	free(rows);
+	return same;
+}
+
+static void tell(void) { (void)notify_post("com.apple.springboard.wallpaperchanged"); }
+static int again;                      /* seconds until SpringBoard is told a second time: at the first time it may not have been listening yet */
 
 void leo_wallpaper_install(void)
 {
@@ -158,19 +197,34 @@ void leo_wallpaper_install(void)
 	int lock = 20, home = 20, late = !access(DIR "/LockBackground.cpbitmap", 0);
 	kept = late && leo_save_kept(); /* permanent storage: made at an earlier start, or chosen since */
 	if (!mkdir(DIR, 0755)) (void)chown(DIR, 501, 501);
+	if (!kept && !leo_save_kept()) {   /* this program was started again, or new storage lost its power in the first start: as at the first start */
+		(void)unlink(DIR "/LockBackground.cpbitmap");
+		(void)unlink(DIR "/HomeBackground.cpbitmap");
+	}
 	file = malloc(FILE_MAX);
 	rows = malloc(ROW * H);
 	small = malloc(2 * sizeof *small);
 	if (file && rows && small && !kept) {
-		/* home first: SpringBoard only makes its own when the lock screen one is missing */
-		home = install(PICTURES "122~iphone.png", DIR "/.home", DIR "/HomeBackground.cpbitmap", file, rows, small + 1);
-		lock = install(PICTURES "1292~iphone.png", DIR "/.lock", DIR "/LockBackground.cpbitmap", file, rows, small);
+		/* before the settings: these take a while, SpringBoard does not wait for ever, and what it sees first must be right.
+		 * Home first: SpringBoard only makes its own when the lock screen one is missing */
+		if (access(DIR "/HomeBackground.cpbitmap", 0))
+			home = install(PICTURES "122~iphone.png", DIR "/.home", DIR "/HomeBackground.cpbitmap", file, rows, small + 1);
+		if (access(DIR "/LockBackground.cpbitmap", 0))
+			lock = install(PICTURES "1292~iphone.png", DIR "/.lock", DIR "/LockBackground.cpbitmap", file, rows, small);
 		if (!lock) lock_sum = small[0].sum;
 	}
 	free(file);
 	free(rows);
-	if (!kept) leo_save_wallpapers();
-	(void)leo_save_restore(); /* a wallpaper chosen in Settings replaces these */
+	if (!kept) leo_save_wallpapers((!lock) | (!home) << 1);
+	(void)leo_save_restore(); /* a picture that the user has chosen replaces the one made here */
+	if (leo_save_one_picture()) lock_sum = 0;      /* the home file is missing on purpose */
+	int behind = leo_save_release(), own = 0;
+	if (behind || (late && !kept)) {        /* late: SpringBoard was even faster than this program, or this one was started again */
+		tell();
+		again = 30;
+	}
+	/* a lock screen file that is there, but is not a choice: it must not be saved as one. With one picture for both screens it is left alone */
+	if (!kept && !leo_save_boot_picture(0) && !leo_save_one_picture() && (own = lock_is_default())) leo_save_wallpapers(1);
 	if (!kept) { /* the small pictures of those that were not replaced */
 		if (!lock && leo_save_boot_picture(0)) put_small(small, DIR "/.lock", DIR "/LockBackgroundThumbnail.jpg");
 		if (!home && leo_save_boot_picture(1)) put_small(small + 1, DIR "/.home", DIR "/HomeBackgroundThumbnail.jpg");
@@ -178,12 +232,14 @@ void leo_wallpaper_install(void)
 	free(small);
 	LeoFILE *console = fopen("/dev/console", "w");
 	if (console) {
-		char text[] = "leo-wallpaper: home=00 lock=00 late=0\n";
+		char text[] = "leo-wallpaper: home=00 lock=00 late=0 behind=0 default=0\n";
 		text[20] = (char)('0' + home / 10);
 		text[21] = (char)('0' + home % 10);
 		text[28] = (char)('0' + lock / 10);
 		text[29] = (char)('0' + lock % 10);
 		text[36] = (char)('0' + late);
+		text[45] = (char)('0' + behind);
+		text[55] = (char)('0' + own);
 		(void)fputs(text, console);
 		(void)fclose(console);
 	}
@@ -208,6 +264,7 @@ void leo_wallpaper_tick(void)
 	static unsigned ticks;
 	unsigned char *file, *rows;
 	Small *small;
+	if (again && !--again) tell();
 	if (ticks > 600 || kept) return;
 	++ticks;
 	if (access(DIR "/LockBackground.cpbitmap", 0) || !access(DIR "/HomeBackground.cpbitmap", 0)) return;
@@ -218,7 +275,7 @@ void leo_wallpaper_tick(void)
 	if (file && rows && small && springboard_was_faster(file, FILE_MAX) && !install(PICTURES "122~iphone.png", DIR "/.home", DIR "/HomeBackground.cpbitmap", file, rows, small))
 	{
 		put_small(small, DIR "/.home", DIR "/HomeBackgroundThumbnail.jpg");
-		leo_save_wallpapers();
+		leo_save_wallpapers(3);
 		(void)notify_post("com.apple.springboard.wallpaperchanged");
 	}
 	free(small);
