@@ -28,12 +28,14 @@
 | `winkey/` | Windows 键，动作可以自己选 | 实验：做过电脑测试，已编进模拟器内核 |
 | `weather/` | 苹果“天气”改用 open-meteo.com 的数据 | 模拟器和电脑测试 |
 | `hd2-settings/mem/` | 设置页的一部分：内存、GPS 开关 | 实验。不是完整页面，基础部分还没有放上来 |
-| `gps/` | iOS 的 GPS（`leo_gps=1`） | 实验，真机还没有得到位置 |
-| `hd2-settings/check/` | 硬件检查，以及只有正常关机才保留的风险开关（`kern.leocheck`）。`made/panel/` 和 `daemon-src/` 是完整的设置页和它的程序 | 模拟器，还没有真机测试 |
-| `statusbar/` | 飞行模式：`kernel/apply.py`（`leo_air=1`），以及跟着开关 Wi-Fi 的小程序 | 模拟器，还没有真机测试 |
+| `gps/` | iOS 的 GPS（`leo_gps=1`） | 真机的 GPS 测试能收到信号，“定位服务”开关还不能用 |
+| `hd2-settings/check/` | 硬件检查，以及只有正常关机才保留的风险开关（`kern.leocheck`）。`made/panel/` 和 `daemon-src/` 是完整的设置页和它的程序 | 硬件检查：已在真机使用。崩溃后的保护：只在模拟器测过 |
+| `statusbar/` | 飞行模式：`kernel/apply.py`（`leo_air=1`），以及跟着开关 Wi-Fi 的小程序 | 真机 |
 | `light/next/` | 光线和距离感应器。`leo_als=1` 只读取，`leo_als=2` 把数值交给 iOS，`leo_prox=1` 是距离 | 模拟器和电脑测试，还没有真机测试。自动亮度没有效果 |
-| `winkey/back-keyboard/` | 返回键关闭屏幕键盘 | 模拟器，还没有真机测试 |
-| `youtube/` | YouTube App，自带播放器 | 模拟器，这个版本还没有真机测试。播放器按键要按住大约一秒；源码里已有修改，还没有在真机确认 |
+| `light/led/` | 由内核自己让通知灯闪烁；在真机上，微控制器自己的闪烁没有亮灯 | 正在真机测试 |
+| `panel-start/` | 解决闪屏：换新画面时不再发送启动命令。要先用 `show3/` | 正在真机测试 |
+| `winkey/back-keyboard/` | 返回键关闭屏幕键盘 | 装上这个版本后，真机的返回键不能用。修复还没有放进这里的源码，正在测试 |
+| `youtube/` | YouTube App，自带播放器 | 真机能播放影片，但有点卡，加载慢，只有横着的画面。播放器按键要按住大约一秒；源码里已有修改，还没有在真机确认 |
 | `out/b12_install.py` | 把今晚的版本写进卡里，并可以还原 | 只适用于我们自己的编译：它会比较 SHA-256，而那些编译好的文件没有公开 |
 
 脚本里的说明是开发时写的，里面的“还没测试”可能比这张表旧。
@@ -64,7 +66,7 @@
 
 `gpu-rect/apply.py` 只做过检查：所有位置都找得到。
 
-今晚的三个补丁（`light/next/apply.py`、`statusbar/kernel/apply.py`、`hd2-settings/check/kernel/apply_check.py`）也在这个内核上检查过，都不能用。在我们自己的内核上，顺序是先光线感应器，再硬件检查。还没有用这个仓库编译过内核。
+今晚的五个补丁（`light/next/apply.py`、`light/led/apply.py`、`panel-start/apply.py`、`statusbar/kernel/apply.py`、`hd2-settings/check/kernel/apply_check.py`）也在这个内核上检查过，都不能用。在我们自己的内核上，顺序是光线感应器、硬件检查、通知灯。还没有用这个仓库编译过内核。
 
 其他补丁需要我们还没有公开的部分（待机、设置页、调制解调器、USB、显示和声音的改动），所以现在只能阅读，不能直接用在这个内核上。补上这些部分是未完成的工作。
 

@@ -4,7 +4,9 @@
 
 Apple's files, HTC's firmware and artwork and our own data are not in this repository, and we do not link to copies. Take them from your own devices, or from the original firmware for them.
 
-## To install the released version
+## To install the release
+
+There is no release yet. This is what the installer in `installer/` needs.
 
 | What | What for | From where | Place and name | If it is missing |
 |---|---|---|---|---|

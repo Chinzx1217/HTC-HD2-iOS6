@@ -14,9 +14,77 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 <h3 align="center">If you like this project, please subscribe to my YouTube channel: <a href="https://www.youtube.com/@xiaohei1217">小黑 (@xiaohei1217)</a></h3>
 
 > **Work in progress**
-> The screenshots come from the emulator. "Emulator" in the table means not confirmed on a real phone.
+> There is no download yet. The first release comes when the faults of the current version are repaired.
+
+## Progress
+
+State of 24 December 2026: **16 of 35 functions work on our phone**, 7 more work partly.
+
+<img src="images/progress.svg" width="100%" alt="Works 16, Partly 7, Emulator only 4, In work 6, Not yet 2">
+
+<table>
+<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Works</b></td><td align="right"><b>16</b></td><td>confirmed on our phone</td></tr>
+<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Partly</b></td><td align="right"><b>7</b></td><td>works on the phone, with a known fault</td></tr>
+<tr><td nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Emulator only</b></td><td align="right"><b>4</b></td><td>passed in the emulator, not confirmed on the phone</td></tr>
+<tr><td nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>In work</b></td><td align="right"><b>6</b></td><td>being written, repaired or tested</td></tr>
+<tr><td nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Not yet</b></td><td align="right"><b>2</b></td><td>not possible yet</td></tr>
+</table>
+
+**Being tested on the phone now:** repairs for the flicker, the headphones, the back key and the notification light. No result yet.<br>
+**Next:** Bluetooth pairing, settings that come back in time, smoother YouTube, camera, hardware video.
+
+[Changelog](CHANGELOG.md) | [State of every source folder](SOURCE-STATUS.md)
+
+## Functions
+
+<table>
+<tr><th align="left">System</th><th align="left">State</th></tr>
+<tr><td width="640"><img src="images/icons/start.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Starts to the home screen</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/touch.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Touch</b><br>One finger</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/power.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Home and power keys</b><br>Screen off and on. Switching the phone off was seen in the emulator only</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/battery.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Battery and charging</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/check.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Hardware Check</b><br>Tests the parts of the phone, in Settings</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/settings.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Settings kept after a restart</b><br>They come back late, so the home screen can first show the picture of the lock screen. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/shield.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Protection after a crash</b><br>Starts again with safe settings</td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
+<tr><td width="640"><img src="images/icons/clock.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Clock set over Wi-Fi</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
+<tr><th align="left">Picture</th><th align="left">State</th></tr>
+<tr><td width="640"><img src="images/icons/picture.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Home screen drawn by the GPU</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/fast.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Faster Picture</b><br>Flickers. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/film.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Video played by the hardware</b></td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
+<tr><th align="left">Sound</th><th align="left">State</th></tr>
+<tr><td width="640"><img src="images/icons/speaker.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Speaker</b><br>System sounds and MP3</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/headphones.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Wired headphones</b><br>Left and right sound the same. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/mic.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Microphone</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/vibrate.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Vibration</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/btsound.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Bluetooth sound</b></td><td width="180" nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Not yet</td></tr>
+<tr><th align="left">Connections</th><th align="left">State</th></tr>
+<tr><td width="640"><img src="images/icons/wifi.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Wi-Fi</b><br>Finds networks and joins with a password. It can lose the connection</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/airplane.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Airplane mode</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/globe.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Safari with HTTPS</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
+<tr><td width="640"><img src="images/icons/bluetooth.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Bluetooth</b><br>Finds devices nearby. Pairing fails</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>The GPS test receives. A repair for the Location Services switch is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/usb.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>USB serial monitor</b><br>For development</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/phone.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Calls, SMS, mobile data</b></td><td width="180" nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Not yet</td></tr>
+<tr><th align="left">Sensors and camera</th><th align="left">State</th></tr>
+<tr><td width="640"><img src="images/icons/compass.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Compass and accelerometer</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/light.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Light sensor</b><br>Auto-brightness has no effect yet</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
+<tr><td width="640"><img src="images/icons/fingers.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Two fingers</b><br>Written, not confirmed on the phone</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
+<tr><td width="640"><img src="images/icons/camera.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Camera</b><br>The phone finds the sensor; no pictures yet</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
+<tr><th align="left">Keys and lights</th><th align="left">State</th></tr>
+<tr><td width="640"><img src="images/icons/volume.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Volume keys and mute key</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/keylight.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Light of the keys</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/charge.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Charging light</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><td width="640"><img src="images/icons/back.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Back key</b><br>Does not work with the latest version. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
+<tr><td width="640"><img src="images/icons/bell.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Notification light</b><br>Does not blink. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
+<tr><td width="640"><img src="images/icons/torch.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Flashlight</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
+<tr><th align="left">Apps</th><th align="left">State</th></tr>
+<tr><td width="640"><img src="images/icons/video.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>YouTube</b><br>Plays films, a bit choppy. Loads slowly, and the picture always lies on its side</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/weather.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Weather</b><br>Data from open-meteo.com</td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
+</table>
 
 ## Screenshots
+
+From the emulator.
 
 | Boot | Verbose | Lock screen |
 |:---:|:---:|:---:|
@@ -26,84 +94,17 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 | **Safari: Google over HTTPS** | **Wi-Fi icon, clock set from the network** | **Power off** |
 | <img src="images/safari-google.png" width="240"> | <img src="images/wifi-icon-clock.png" width="240"> | <img src="images/power-off.png" width="240"> |
 
-## Status
-
-| Feature | State |
-|---|---|
-| USB serial monitor | Phone |
-| Wi-Fi: scan, password, join | Phone |
-| Internet in Safari, HTTPS (Google) | Emulator |
-| Clock set over Wi-Fi, newer root certificates | Emulator |
-| Wi-Fi icon in the status bar | Emulator |
-| Network remembered after a restart | Emulator, open network only |
-| Power off | Emulator |
-| apple.com | Connects, but the page stays almost blank in the iOS 6 Safari |
-| Volume-down toggles logo / verbose at boot | Emulator |
-| Faster boot | Phone: noticeably faster, not measured yet |
-| Bluetooth services stay running | Phone: finds devices, pairing fails |
-| Sound: speaker, wired headphones, system sounds, MP3 playback | Phone, next release |
-| Volume keys, mute key, back key | Phone, next release |
-| Vibration, charging light | Phone, next release |
-| Home screen drawn by the GPU | Phone, next release; still flickers with fast drawing |
-| Compass, accelerometer | Phone, next release |
-| Microphone | Phone, next release |
-| Light of the keys below the screen | Phone, next release |
-| Weather from open-meteo.com | Emulator |
-| Hardware Check page, protection after a crash | Emulator; phone test outstanding |
-| Airplane mode | Phone |
-| Back key closes the keyboard | Emulator; phone test outstanding |
-| YouTube app (without icon and pictures) | Emulator; phone test of this version outstanding |
-| Notification light, flashlight | In progress |
-| Bluetooth audio, GPS, camera | In progress, not usable yet |
-
-Known problems:
-
-- YouTube: the player's buttons had to be held for about one second. A change is in the source, but not confirmed on the phone.
-- Bluetooth: pairings are not kept after a restart, and there is no sound.
-- Auto-brightness has no effect.
-- The camera is not included.
-- The screen flickers with fast drawing while the GPU is on.
-- Wi-Fi: the phone still loses good connections, also after the screen goes off. A correction is written, but not tested on the phone yet.
-- The light sensor does not work properly yet. A new way to read it is in `light/next/`; phone test outstanding.
-- An error of the SD card can turn the screen black until the next start. The repair (`storage2/sdfix/`) is tested in the emulator only.
-
-[State of every source folder](SOURCE-STATUS.md) | [Changelog](CHANGELOG.md)
-
-"Next release" means that it runs on our phone, and its source is here, but it is not in the download yet. This source is under development: the newest parts may not have been tested.
-
-Apart from Wi-Fi, settings are not kept after a restart.
-
 ## Install
 
-You need:
+There is no download yet, so this cannot be installed today.
+
+You will need:
 
 - an HTC HD2 with MAGLDR
-- an SD card that already holds **RUN55**, with the folders `ios6`, `IOS7` and `XNU6P`. RUN55 is the complete build of this port. It contains Apple files, so it is not provided here.
+- an SD card that already holds **RUN55**, with the folders `ios6`, `IOS7` and `XNU6P`. RUN55 is the complete build of the original port. It contains Apple files, so it is not provided here.
 - a computer with [Python 3.8](https://www.python.org/downloads/) or newer
 
-Steps:
-
-1. Download the zip from [Releases](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases) and unpack it.
-2. Connect the SD card to the computer, or use USB Mass Storage in MAGLDR. Note the drive, for example `G:`.
-3. Open a command line in the unpacked folder and check first. This writes nothing:
-   ```
-   python install.py G: --check
-   ```
-4. If there is no error, install with your own time zone:
-   ```
-   python install.py G: --timezone Europe/London
-   ```
-5. When it says `DONE`, eject the card safely.
-6. Start the phone into MAGLDR and choose `XNUNEW` under AD SD.
-7. Open Settings > Wi-Fi, choose your network and enter its password.
-
-The old version `XNU6P` stays on the card and can still be started. The installer saves the data it replaces as `undo-….json`. To restore the system image:
-
-```
-python install.py G: --undo undo-….json
-```
-
-The installer gives every phone its own random MAC address.
+Step-by-step instructions come with the release. What you must supply yourself: [Files you must supply yourself](SUPPLY-FILES.md).
 
 > The phone saves the network it joins in `HD2WIFI.CFG` in the root of the SD card. That file is as good as your Wi-Fi password: do not share it.
 
@@ -112,9 +113,9 @@ The installer gives every phone its own random MAC address.
 | When | Button | What it does |
 |---|---|---|
 | During boot | Volume down | Switches between the Apple logo and the verbose log |
-| After boot | Volume up / down | Volume, with the iOS volume display (next release) |
-| After boot | Green call key | Mute; press again to turn the ringer back on (next release). As on an iPhone, music keeps playing |
-| After boot | Back key | Goes back one page inside an app, for example in Settings. Does nothing if there is no previous page, and does not work in Photos (next release) |
+| After boot | Volume up / down | Volume, with the iOS volume display |
+| After boot | Green call key | Mute; press again to turn the ringer back on. As on an iPhone, music keeps playing |
+| After boot | Back key | Goes back one page inside an app, or closes the keyboard. Does not work with the latest version; a repair is being tested |
 | After boot | Hold power | Shows the power-off slider |
 
 ## Source layout
@@ -132,7 +133,8 @@ The installer gives every phone its own random MAC address.
 | `keylight/`, `keyvib/`, `winkey/`, `search-smooth/`, `hd2-settings/` | Keys, search page, parts of the settings page |
 | `standby2/`, `wifi-drop/`, `storage2/` | Standby, Wi-Fi connection, SD card repair |
 | `weather/` | Weather with open-meteo.com |
-| `light/`, `statusbar/` | Light and proximity sensor, airplane mode |
+| `light/`, `statusbar/` | Light and proximity sensor, notification light, airplane mode |
+| `panel-start/` | Repair for the flicker |
 | `youtube/` | YouTube app: own source, without icon and pictures |
 | `out/` | Installer of tonight's version, for our own build only |
 
