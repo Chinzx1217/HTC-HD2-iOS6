@@ -166,6 +166,16 @@ def zone_runs(f, zone):
     return [(fork.extents[0][0] * v.bs, text.ljust(512, b'\0')), (size_at, len(text).to_bytes(8, 'big'))]
 
 
+def no_storage(image):
+    """The permanent storage fits only the system image it was made for."""
+    try:
+        os.stat(os.path.join(os.path.dirname(image), 'HD2DATA.BIN'))
+    except FileNotFoundError:
+        return
+    stop('ios6/HD2DATA.BIN (permanent storage) is on this card, so ios6/ROOTFS.HFS must not be written. Nothing was '
+         'written. Remove the storage first (persist.py remove); that deletes everything the phone kept in it.')
+
+
 def put(path, data):
     with open(path, 'wb') as f:
         f.write(data)
@@ -190,6 +200,7 @@ def main():
         stop('no RUN55 on this card: %s is missing or has another size' % image)
 
     if a.undo:
+        no_storage(image)
         saved = [(at, bytes.fromhex(t)) for at, t in json.loads(open(a.undo).read())]
         with open(image, 'r+b') as f:
             write_runs(f, saved)
@@ -221,6 +232,7 @@ def main():
     old = read_runs(f, [(at, len(d)) for at, d in runs])
     f.close()
     if runs:
+        no_storage(image)
         undo = os.path.join(os.getcwd(), 'undo-%s.json' % time.strftime('%Y%m%d-%H%M%S'))
         with open(undo, 'w') as u:
             json.dump([(at, d.hex()) for (at, _n), d in zip(runs, old)], u)

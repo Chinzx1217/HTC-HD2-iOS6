@@ -29,6 +29,12 @@ These folders are our work after the kernel tree in `kernel/`. Most are patches:
 | `weather/` | Apple's Weather app with data from open-meteo.com | Emulator, and a PC test |
 | `hd2-settings/mem/` | parts of the settings page: memory, GPS switch | Experimental. Not the whole page: the base of the page is not here yet |
 | `gps/` | GPS for iOS (`leo_gps=1`) | Experimental, no position on the phone yet |
+| `hd2-settings/check/` | Hardware Check, risky switches that are kept only through a normal shutdown (`kern.leocheck`). `made/panel/` and `daemon-src/` are the whole settings page and its program | Emulator; phone test outstanding |
+| `statusbar/` | airplane mode: `kernel/apply.py` (`leo_air=1`) and a small program that switches Wi-Fi with it | Emulator; phone test outstanding |
+| `light/next/` | light and proximity sensor. `leo_als=1` only reads, `leo_als=2` gives iOS the values, `leo_prox=1` proximity | Emulator and PC tests; phone test outstanding. Auto-brightness has no effect |
+| `winkey/back-keyboard/` | the back key closes the on-screen keyboard | Emulator; phone test outstanding |
+| `youtube/` | YouTube app with its own player | Emulator; phone test of this version outstanding. The player's buttons had to be held for about one second; a change is in the source, not confirmed on the phone |
+| `out/b12_install.py` | puts tonight's version on the card, with a way back | For our own build only: it compares SHA-256 values, and those built files are not published |
 
 Notes inside the scripts were written while we worked, so a remark like "not tested yet" there can be older than this table.
 
@@ -58,10 +64,14 @@ Tried on 24 December on a copy of this tree, one after another, in this order. "
 
 `gpu-rect/apply.py` was only checked: it finds all its places.
 
+Tonight's three patches (`light/next/apply.py`, `statusbar/kernel/apply.py`, `hd2-settings/check/kernel/apply_check.py`) were checked against this tree too: none of them fits it. On our own tree they go in this order: light, then Hardware Check. No kernel was built from this repository.
+
 The other patches need parts of our tree that are not published yet (standby, settings page, modem, USB, changes to display and sound). They are here to be read, and will not apply to this tree. Publishing the missing parts is open work.
 
 ## Sources and licences
 
 - GPU: see `gpu-gl/NOTICE` (forbidden-fruit and Mesa freedreno, both MIT).
+- YouTube app: own code. It uses FFmpeg 7.1.6 (LGPL 2.1) as a library; FFmpeg is not in this repository. If you give the built app to others, follow the LGPL. Lists and films come from public [yt2009](https://github.com/ftde0/yt2009) servers of other people, over plain HTTP: they see your IP address, your search words and what you watch. The addresses stand at the top of `youtube/app/HD2OnlineSource.m`; you can enter your own server there. We do not run these servers. This project has no connection with YouTube or Google.
+- Root certificates in `roots.inc`: Mozilla's list, taken from certifi (MPL 2.0).
 - Weather data by [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0. City names by [GeoNames](https://www.geonames.org/), CC BY 4.0.
 - Pin numbers, register addresses and times of the phone were read from the GPL Linux kernel for the HTC Leo; its code was not copied.

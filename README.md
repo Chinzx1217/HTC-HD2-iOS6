@@ -47,17 +47,25 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 | Microphone | Phone, next release |
 | Light of the keys below the screen | Phone, next release |
 | Weather from open-meteo.com | Emulator |
+| Hardware Check page, protection after a crash | Emulator; phone test outstanding |
+| Airplane mode | Emulator; phone test outstanding |
+| Back key closes the keyboard | Emulator; phone test outstanding |
+| YouTube app (without icon and pictures) | Emulator; phone test of this version outstanding |
 | Notification light, flashlight | In progress |
 | Bluetooth audio, GPS, camera | In progress, not usable yet |
 
 Known problems:
 
+- YouTube: the player's buttons had to be held for about one second. A change is in the source, but not confirmed on the phone.
+- Bluetooth: pairings are not kept after a restart, and there is no sound.
+- Auto-brightness has no effect.
+- The camera is not included.
 - The screen flickers with fast drawing while the GPU is on.
 - Wi-Fi: the phone still loses good connections, also after the screen goes off. A correction is written, but not tested on the phone yet.
-- The light sensor does not work properly yet.
+- The light sensor does not work properly yet. A new way to read it is in `light/next/`; phone test outstanding.
 - An error of the SD card can turn the screen black until the next start. The repair (`storage2/sdfix/`) is tested in the emulator only.
 
-[State of every source folder](SOURCE-STATUS.md)
+[State of every source folder](SOURCE-STATUS.md) | [Changelog](CHANGELOG.md)
 
 "Next release" means that it runs on our phone, and its source is here, but it is not in the download yet. This source is under development: the newest parts may not have been tested.
 
@@ -122,6 +130,9 @@ The installer gives every phone its own random MAC address.
 | `keylight/`, `keyvib/`, `winkey/`, `search-smooth/`, `hd2-settings/` | Keys, search page, parts of the settings page |
 | `standby2/`, `wifi-drop/`, `storage2/` | Standby, Wi-Fi connection, SD card repair |
 | `weather/` | Weather with open-meteo.com |
+| `light/`, `statusbar/` | Light and proximity sensor, airplane mode |
+| `youtube/` | YouTube app: own source, without icon and pictures |
+| `out/` | Installer of tonight's version, for our own build only |
 
 What works where, and which patches fit this tree: [SOURCE-STATUS.md](SOURCE-STATUS.md).
 

@@ -29,6 +29,12 @@
 | `weather/` | 苹果“天气”改用 open-meteo.com 的数据 | 模拟器和电脑测试 |
 | `hd2-settings/mem/` | 设置页的一部分：内存、GPS 开关 | 实验。不是完整页面，基础部分还没有放上来 |
 | `gps/` | iOS 的 GPS（`leo_gps=1`） | 实验，真机还没有得到位置 |
+| `hd2-settings/check/` | 硬件检查，以及只有正常关机才保留的风险开关（`kern.leocheck`）。`made/panel/` 和 `daemon-src/` 是完整的设置页和它的程序 | 模拟器，还没有真机测试 |
+| `statusbar/` | 飞行模式：`kernel/apply.py`（`leo_air=1`），以及跟着开关 Wi-Fi 的小程序 | 模拟器，还没有真机测试 |
+| `light/next/` | 光线和距离感应器。`leo_als=1` 只读取，`leo_als=2` 把数值交给 iOS，`leo_prox=1` 是距离 | 模拟器和电脑测试，还没有真机测试。自动亮度没有效果 |
+| `winkey/back-keyboard/` | 返回键关闭屏幕键盘 | 模拟器，还没有真机测试 |
+| `youtube/` | YouTube App，自带播放器 | 模拟器，这个版本还没有真机测试。播放器按键要按住大约一秒；源码里已有修改，还没有在真机确认 |
+| `out/b12_install.py` | 把今晚的版本写进卡里，并可以还原 | 只适用于我们自己的编译：它会比较 SHA-256，而那些编译好的文件没有公开 |
 
 脚本里的说明是开发时写的，里面的“还没测试”可能比这张表旧。
 
@@ -58,10 +64,14 @@
 
 `gpu-rect/apply.py` 只做过检查：所有位置都找得到。
 
+今晚的三个补丁（`light/next/apply.py`、`statusbar/kernel/apply.py`、`hd2-settings/check/kernel/apply_check.py`）也在这个内核上检查过，都不能用。在我们自己的内核上，顺序是先光线感应器，再硬件检查。还没有用这个仓库编译过内核。
+
 其他补丁需要我们还没有公开的部分（待机、设置页、调制解调器、USB、显示和声音的改动），所以现在只能阅读，不能直接用在这个内核上。补上这些部分是未完成的工作。
 
 ## 来源与授权
 
 - GPU：见 `gpu-gl/NOTICE`（forbidden-fruit 和 Mesa freedreno，都是 MIT）。
+- YouTube App：我们自己写的代码。它把 FFmpeg 7.1.6（LGPL 2.1）当作程序库使用，仓库里没有 FFmpeg。把编译好的 App 给别人时，请遵守 LGPL。列表和影片来自其他人开放的 [yt2009](https://github.com/ftde0/yt2009) 服务器，用没有加密的 HTTP：对方会看到你的 IP 地址、搜索的字和看的影片。地址写在 `youtube/app/HD2OnlineSource.m` 开头，可以换成你自己的服务器。这些服务器不是我们的。本项目与 YouTube、Google 无关。
+- `roots.inc` 里的根证书：Mozilla 的列表，取自 certifi（MPL 2.0）。
 - 天气数据来自 [Open-Meteo.com](https://open-meteo.com/)，CC BY 4.0。城市名来自 [GeoNames](https://www.geonames.org/)，CC BY 4.0。
 - 引脚编号、寄存器地址和时间参数查自 HTC Leo 的 GPL Linux 内核，没有复制它的代码。
