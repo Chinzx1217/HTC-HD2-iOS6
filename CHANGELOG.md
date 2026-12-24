@@ -6,7 +6,13 @@ This page is about the source. The download under Releases is older.
 
 ## 24 December 2026, night
 
-Written for our phone tonight. **Seen in the emulator only; the test on the phone is outstanding.**
+Written for our phone tonight. **Apart from the phone results below, seen in the emulator only.**
+
+First results on the phone (kernel of 21:28):
+
+- It starts and reaches the home screen.
+- The screen still flickers with the faster drawing switches on.
+- Bluetooth finds devices nearby, but pairing fails.
 
 New:
 

@@ -38,7 +38,7 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 | apple.com | Connects, but the page stays almost blank in the iOS 6 Safari |
 | Volume-down toggles logo / verbose at boot | Emulator |
 | Faster boot | Phone: noticeably faster, not measured yet |
-| Bluetooth services stay running | Emulator; pairing not tested |
+| Bluetooth services stay running | Phone: finds devices, pairing fails |
 | Sound: speaker, wired headphones, system sounds, MP3 playback | Phone, next release |
 | Volume keys, mute key, back key | Phone, next release |
 | Vibration, charging light | Phone, next release |
