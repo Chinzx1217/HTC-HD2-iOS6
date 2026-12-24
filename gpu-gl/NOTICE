@@ -1,0 +1,28 @@
+engine/gli_ios.c uses knowledge and small parts of forbidden-fruit (userland/gleng/gx_eagl.c, gleng.c, docs/hw/gpu-gles.md):
+the calls between OpenGLES.framework, libGFXShared and a GL plug-in, the registration of a driver and a device, and numbered stubs
+for table entries without a function.
+
+kernel/hd2gl_program.c and kernel/hd2gl_pm4.c use instruction encodings, register meanings and the order of the steps from Mesa's
+freedreno driver for the Adreno 2xx: Copyright (C) 2012-2018 Rob Clark, Copyright (C) 2018 Jonathan Marek, under the same licence text.
+
+MIT License
+
+Copyright (c) 2026 MintCarasique
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

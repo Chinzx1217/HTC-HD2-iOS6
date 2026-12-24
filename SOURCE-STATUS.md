@@ -1,0 +1,67 @@
+# Source status, 24 December 2026
+
+[中文](SOURCE-STATUS.zh-CN.md) | [Back to the main page](README.md) | [Files you must supply yourself](SUPPLY-FILES.md)
+
+These folders are our work after the kernel tree in `kernel/`. Most are patches: `apply.py` finds each place in the kernel by its text and stops without writing if a place does not fit.
+
+- **Phone**: runs on our HTC HD2.
+- **Emulator**: passed there, not confirmed on the phone.
+- **Experimental**: not proven anywhere; PC tests at most.
+
+| Folder | What | State |
+|---|---|---|
+| `gpu-gl/` | our own OpenGL ES engine and the Adreno 200 driver: the GPU draws the home screen | Phone. Known problem: flicker with fast drawing. After a start it is switched on with the serial command `gpu ios on` |
+| `gpu-rect/`, `gpu-surfaces/`, `gpu-speed/`, `gpu-memory/`, `gpu-readonly/`, `gpu-wake/`, `gpu-fpsasync/` | kernel side of the GPU, timing, less waiting | In the kernel on the phone |
+| `gpu-rows/` | rows of surfaces that the GPU reads without a copy (`leo_surface_row=128`) | Emulator |
+| `show3/` | two staging buffers against the flicker (`leo_show3=1`) | Experimental: PC test; built into an emulator kernel, not proven on the phone |
+| `compass/` | AKM8973 compass, correction of the phone's own field, axis map | Phone |
+| `accel/`, `multitouch/accel-fix/` | accelerometer; new start after a bus fault | Phone |
+| `mic/` | microphone for iOS (`leo_mic=8000`) and the sound plug-in that reads it | Phone |
+| `multitouch/` | two fingers (`leo_touch_multi=1`), delay measurement, slow drags (`leo_touch_slow=1`) | In the kernel on the phone. The emulator has one finger only; we have no recorded two-finger test |
+| `keylight/` | light of the five keys | In the kernel on the phone, starts there |
+| `keyvib/` | short vibration for the on-screen keyboard | In the kernel on the phone, off until chosen; vibration itself not confirmed |
+| `standby2/` | faster screen on/off (`leo_offfast=1`) | Experimental: PC test. In the kernel on the phone, but not switched on there |
+| `search-smooth/` | search page without stutter | On the phone. The kernel's guard switched it off there after a crash at least once |
+| `wifi-panel/next/` | Wi-Fi page with details, "Forget this Network", renew lease | On the phone; "forget" was tested in the emulator |
+| `wifi-drop/` | log of Wi-Fi events, `hold`: ask the radio before giving a connection up, `lock`: leave the network with the screen off | The log and `lock` are on the phone. The phone log of 24 December shows many false "link down" events that ended good connections. The correction (`fix`) has passed PC tests, not the phone |
+| `storage2/sdfix/` | the SD card comes back after an error. Before, one error could make the card, and with it the screen, go away until the next start | Emulator only, with forced errors |
+| `winkey/` | Windows key with an action of your choice | Experimental: PC test, built into an emulator kernel |
+| `weather/` | Apple's Weather app with data from open-meteo.com | Emulator, and a PC test |
+| `hd2-settings/mem/` | parts of the settings page: memory, GPS switch | Experimental. Not the whole page: the base of the page is not here yet |
+| `gps/` | GPS for iOS (`leo_gps=1`) | Experimental, no position on the phone yet |
+
+Notes inside the scripts were written while we worked, so a remark like "not tested yet" there can be older than this table.
+
+## Folder layout
+
+The scripts were written for our work folder. Make the same layout (junctions are enough):
+
+| The scripts look for | In this repository |
+|---|---|
+| `WORK\xnu-hd2\` | `kernel/` |
+| `WORK\bt-rootfs\` | `bluetooth/` |
+| `WORK\..\source\xnu-hd2\` | `kernel/` |
+| `WORK\<name>\` | the folder with the same name |
+
+Paths of compilers (`E:\Tools\...`) stand at the top of the scripts; change them to yours.
+
+## What fits the kernel in this repository
+
+Tried on 24 December on a copy of this tree, one after another, in this order. "Fits" means that every place was found and written, not that a kernel was built from it:
+
+1. `accel/tools/patch_accel.py --apply`
+2. `compass/apply.py`, `compass/apply_fake.py`
+3. `multitouch/apply.py`, `multitouch/swipe-fix/apply.py`
+4. `wifi-drop/apply.py`, `wifi-drop/hold/apply.py`, `wifi-drop/fix/apply.py`
+5. `wifi-panel/next/kernel/apply.py`
+6. `storage2/sdfix/apply.py`
+
+`gpu-rect/apply.py` was only checked: it finds all its places.
+
+The other patches need parts of our tree that are not published yet (standby, settings page, modem, USB, changes to display and sound). They are here to be read, and will not apply to this tree. Publishing the missing parts is open work.
+
+## Sources and licences
+
+- GPU: see `gpu-gl/NOTICE` (forbidden-fruit and Mesa freedreno, both MIT).
+- Weather data by [Open-Meteo.com](https://open-meteo.com/), CC BY 4.0. City names by [GeoNames](https://www.geonames.org/), CC BY 4.0.
+- Pin numbers, register addresses and times of the phone were read from the GPL Linux kernel for the HTC Leo; its code was not copied.

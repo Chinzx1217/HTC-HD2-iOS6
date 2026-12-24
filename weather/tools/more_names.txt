@@ -1,0 +1,93 @@
+US|New York City|纽约 紐約
+US|Los Angeles|洛杉矶 洛杉磯
+US|San Francisco|旧金山 舊金山 三藩市
+US|Chicago|芝加哥
+US|Seattle|西雅图 西雅圖
+US|Boston|波士顿 波士頓
+US|Houston|休斯敦
+US|Las Vegas|拉斯维加斯
+US|Washington|华盛顿 華盛頓
+US|Miami|迈阿密
+US|Honolulu|檀香山 夏威夷
+CA|Toronto|多伦多 多倫多
+CA|Vancouver|温哥华 溫哥華
+CA|Ottawa|渥太华 渥太華
+GB|London|伦敦 倫敦
+GB|Manchester|曼彻斯特
+GB|Edinburgh|爱丁堡
+FR|Paris|巴黎
+DE|Berlin|柏林
+DE|Munich|慕尼黑
+IT|Rome|罗马 羅馬
+IT|Milan|米兰 米蘭
+IT|Venice|威尼斯
+ES|Madrid|马德里 馬德里
+ES|Barcelona|巴塞罗那 巴塞隆納
+NL|Amsterdam|阿姆斯特丹
+BE|Brussels|布鲁塞尔
+AT|Vienna|维也纳 維也納
+CH|Geneva|日内瓦
+RU|Moscow|莫斯科
+SE|Stockholm|斯德哥尔摩
+DK|Copenhagen|哥本哈根
+NO|Oslo|奥斯陆
+FI|Helsinki|赫尔辛基
+GR|Athens|雅典
+CZ|Prague|布拉格
+TR|Istanbul|伊斯坦布尔
+AE|Dubai|迪拜 杜拜
+EG|Cairo|开罗 開羅
+IN|New Delhi|新德里
+IN|Mumbai|孟买 孟買
+JP|Tokyo|东京 東京
+JP|Osaka|大阪
+JP|Kyoto|京都
+JP|Yokohama|横滨 横浜
+JP|Nagoya|名古屋
+JP|Sapporo|札幌
+JP|Fukuoka|福冈 福岡
+JP|Kobe|神户 神戸
+JP|Naha|冲绳 沖縄 那霸 那覇
+JP|Hiroshima|广岛 広島
+KR|Seoul|首尔 首爾
+KR|Busan|釜山
+TH|Bangkok|曼谷
+TH|Chiang Mai|清迈 清邁
+TH|Phuket|普吉
+ID|Jakarta|雅加达 雅加達
+ID|Medan|棉兰 棉蘭
+PH|Manila|马尼拉 馬尼拉
+VN|Hanoi|河内 河內
+VN|Ho Chi Minh City|胡志明市 胡志明
+KH|Phnom Penh|金边 金邊
+AU|Sydney|悉尼 雪梨
+AU|Melbourne|墨尔本 墨爾本
+AU|Brisbane|布里斯班
+AU|Perth|珀斯
+NZ|Auckland|奥克兰 奧克蘭
+MY|George Town|槟城 檳城 乔治市
+MY|Kuala Lumpur|吉隆坡
+MY|Johor Bahru|新山
+MY|Malacca|马六甲 馬六甲
+MY|Ipoh|怡保
+MY|Kuching|古晋 古晉
+MY|Kota Kinabalu|亚庇 亞庇
+MY|Kuantan|关丹 關丹
+MY|Seremban|芙蓉
+MY|Shah Alam|莎阿南
+MY|Petaling Jaya|八打灵再也 八打灵 八打靈
+MY|Klang|巴生
+MY|Cyberjaya|赛城 賽城
+MY|Putrajaya|布城
+MY|Taiping|太平
+MY|Miri|美里
+MY|Sibu|诗巫 詩巫
+MY|Sandakan|山打根
+MY|Tawau|斗湖
+SG|Singapore|新加坡
+TW|Taipei|台北 臺北
+TW|Kaohsiung|高雄
+TW|Taichung|台中 臺中
+TW|Tainan|台南 臺南
+HK|Hong Kong|香港
+MO|Macau|澳门 澳門

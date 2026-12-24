@@ -42,8 +42,22 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 | Sound: speaker, wired headphones, system sounds, MP3 playback | Phone, next release |
 | Volume keys, mute key, back key | Phone, next release |
 | Vibration, charging light | Phone, next release |
+| Home screen drawn by the GPU | Phone, next release; still flickers with fast drawing |
+| Compass, accelerometer | Phone, next release |
+| Microphone | Phone, next release |
+| Light of the keys below the screen | Phone, next release |
+| Weather from open-meteo.com | Emulator |
 | Notification light, flashlight | In progress |
-| Microphone, camera, faster graphics | Not working yet |
+| Bluetooth audio, GPS, camera | In progress, not usable yet |
+
+Known problems:
+
+- The screen flickers with fast drawing while the GPU is on.
+- Wi-Fi: the phone still loses good connections, also after the screen goes off. A correction is written, but not tested on the phone yet.
+- The light sensor does not work properly yet.
+- An error of the SD card can turn the screen black until the next start. The repair (`storage2/sdfix/`) is tested in the emulator only.
+
+[State of every source folder](SOURCE-STATUS.md)
 
 "Next release" means that it runs on our phone, and its source is here, but it is not in the download yet. This source is under development: the newest parts may not have been tested.
 
@@ -103,8 +117,15 @@ The installer gives every phone its own random MAC address.
 | `wifi-panel/` | Wi-Fi page for Settings |
 | `usb-serial/` | USB serial monitor |
 | `tools/` | Build, emulator and SD card tools (Python, PowerShell) |
+| `gpu-*/`, `show3/` | OpenGL ES engine, GPU driver, display |
+| `compass/`, `accel/`, `multitouch/`, `mic/`, `gps/` | Sensors, touch, microphone, GPS |
+| `keylight/`, `keyvib/`, `winkey/`, `search-smooth/`, `hd2-settings/` | Keys, search page, parts of the settings page |
+| `standby2/`, `wifi-drop/`, `storage2/` | Standby, Wi-Fi connection, SD card repair |
+| `weather/` | Weather with open-meteo.com |
 
-To build it yourself you need your own iOS 6.1.6 files, SDK and Wi-Fi firmware.
+What works where, and which patches fit this tree: [SOURCE-STATUS.md](SOURCE-STATUS.md).
+
+To build it yourself you need your own iOS 6.1.6 files, SDK and firmware: [Files you must supply yourself](SUPPLY-FILES.md).
 
 ## Licenses
 

@@ -42,8 +42,22 @@
 | 声音：扬声器、有线耳机、系统音效、播放 MP3 | 真机可用，下个版本提供 |
 | 音量键、静音键、返回键 | 真机可用，下个版本提供 |
 | 震动、充电灯 | 真机可用，下个版本提供 |
+| 由 GPU 画主屏幕 | 真机可用，下个版本提供；画面变化快时还会闪 |
+| 指南针、加速度计 | 真机可用，下个版本提供 |
+| 麦克风 | 真机可用，下个版本提供 |
+| 屏幕下方按键的灯 | 真机可用，下个版本提供 |
+| 天气，数据来自 open-meteo.com | 模拟器 |
 | 通知灯、手电筒 | 开发中 |
-| 麦克风、相机、图形加速 | 尚未完成 |
+| 蓝牙音频、GPS、相机 | 开发中，还不能用 |
+
+已知问题：
+
+- 打开 GPU 后，画面变化快时会闪屏。
+- Wi-Fi：真机仍会丢掉正常的连接，熄屏后也会。修正已经写好，还没有在真机测试。
+- 光线感应器还不正常。
+- SD 卡出错时，屏幕可能变黑，要重新开机。修复（`storage2/sdfix/`）只在模拟器测过。
+
+[每个源码文件夹的状态](SOURCE-STATUS.zh-CN.md)
 
 “下个版本提供”表示已经在我们的手机上运行，源码也在这里，但还没有放进下载包。源码仍在开发中，最新的部分可能还没有测试。
 
@@ -103,8 +117,15 @@ python install.py G: --undo undo-….json
 | `wifi-panel/` | “设置”里的 Wi-Fi 页面 |
 | `usb-serial/` | USB 串口调试 |
 | `tools/` | 编译、模拟器和 SD 卡工具（Python、PowerShell） |
+| `gpu-*/`、`show3/` | OpenGL ES 引擎、GPU 驱动、显示 |
+| `compass/`、`accel/`、`multitouch/`、`mic/`、`gps/` | 传感器、触摸、麦克风、GPS |
+| `keylight/`、`keyvib/`、`winkey/`、`search-smooth/`、`hd2-settings/` | 按键、搜索页、设置页的一部分 |
+| `standby2/`、`wifi-drop/`、`storage2/` | 待机、Wi-Fi 连接、SD 卡修复 |
+| `weather/` | 使用 open-meteo.com 的天气 |
 
-自己编译需要自备 iOS 6.1.6 文件、SDK 和 Wi-Fi 固件。
+每部分在哪里能用、哪些补丁适合这个内核：[SOURCE-STATUS.zh-CN.md](SOURCE-STATUS.zh-CN.md)。
+
+自己编译需要自备 iOS 6.1.6 文件、SDK 和固件：[需要自己准备的文件](SUPPLY-FILES.zh-CN.md)。
 
 ## 授权
 
