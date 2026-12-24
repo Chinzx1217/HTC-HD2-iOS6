@@ -11,6 +11,8 @@
 <p align="center">Drivers, boot and Wi-Fi work for the iOS 6.1.6 port to the HTC HD2 (Leo, Qualcomm QSD8250)<br>
 Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Garysss123</a></p>
 
+<h3 align="center">If you like this project, please subscribe to my YouTube channel: <a href="https://www.youtube.com/@xiaohei1217">小黑 (@xiaohei1217)</a></h3>
+
 > **Work in progress**
 > The screenshots come from the emulator. "Emulator" in the table means not confirmed on a real phone.
 
@@ -48,7 +50,7 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 | Light of the keys below the screen | Phone, next release |
 | Weather from open-meteo.com | Emulator |
 | Hardware Check page, protection after a crash | Emulator; phone test outstanding |
-| Airplane mode | Emulator; phone test outstanding |
+| Airplane mode | Phone |
 | Back key closes the keyboard | Emulator; phone test outstanding |
 | YouTube app (without icon and pictures) | Emulator; phone test of this version outstanding |
 | Notification light, flashlight | In progress |
@@ -141,10 +143,6 @@ To build it yourself you need your own iOS 6.1.6 files, SDK and firmware: [Files
 ## Licenses
 
 Every file keeps its own license notice. The XNU tree is under the Apple Public Source License 2.0; see [LICENSE-NOTICE.md](kernel/LICENSE-NOTICE.md).
-
-## Support
-
-If you like this project, please subscribe to my YouTube channel **小黑**: [youtube.com/@xiaohei1217](https://www.youtube.com/@xiaohei1217) ❤
 
 ## Credits
 

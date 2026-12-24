@@ -11,6 +11,8 @@
 <p align="center">让 2009 年的 HTC HD2（Leo，高通 QSD8250）运行 iOS 6.1.6：驱动、开机、Wi-Fi 的修复与优化<br>
 基于 <a href="https://github.com/Garysss123/xnu-hd2">Garysss123</a> 的原始移植</p>
 
+<h3 align="center">喜欢这个项目的话，欢迎订阅我的 YouTube 频道：<a href="https://www.youtube.com/@xiaohei1217">小黑（@xiaohei1217）</a></h3>
+
 > **开发中**
 > 截图来自模拟器。表中写“模拟器”的项目，还没有在真机上确认。
 
@@ -48,7 +50,7 @@
 | 屏幕下方按键的灯 | 真机可用，下个版本提供 |
 | 天气，数据来自 open-meteo.com | 模拟器 |
 | 硬件检查页面、崩溃后的保护 | 模拟器，还没有真机测试 |
-| 飞行模式 | 模拟器，还没有真机测试 |
+| 飞行模式 | 真机可用 |
 | 返回键关闭键盘 | 模拟器，还没有真机测试 |
 | YouTube App（不含图标和图片） | 模拟器，这个版本还没有真机测试 |
 | 通知灯、手电筒 | 开发中 |
@@ -141,10 +143,6 @@ python install.py G: --undo undo-….json
 ## 授权
 
 每个文件保留自己的授权声明。XNU 源码使用 Apple Public Source License 2.0，见 [LICENSE-NOTICE.md](kernel/LICENSE-NOTICE.md)。
-
-## 支持
-
-喜欢这个项目的话，欢迎订阅我的 YouTube 频道 **小黑**：[youtube.com/@xiaohei1217](https://www.youtube.com/@xiaohei1217) ❤
 
 ## 致谢
 
