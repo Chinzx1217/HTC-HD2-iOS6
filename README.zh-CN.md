@@ -14,24 +14,25 @@
 <h3 align="center">喜欢这个项目的话，欢迎订阅我的 YouTube 频道：<a href="https://www.youtube.com/@xiaohei1217">小黑（@xiaohei1217）</a></h3>
 
 > **开发中**
-> 现在还没有下载包。等目前版本的问题修好，才会发布第一个版本。
+> 第一个安装包已经发布：[2026 年 12 月 25 日的版本](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)，见[安装步骤](#怎样安装)。<br>
+> 手机还可能会死机：画面卡住，声音还在。请先看发布页里的已知问题。
 
 ## 进度
 
-2026 年 12 月 25 日：**35 项功能里，17 项已在我们的真机上可用**，另外 6 项部分可用。
+2026 年 12 月 25 日：**35 项功能里，18 项已在我们的真机上可用**，另外 5 项部分可用。
 
-<img src="images/progress.svg" width="100%" alt="可用 17，部分可用 6，仅模拟器 4，开发中 6，还不能用 2">
+<img src="images/progress.svg" width="100%" alt="可用 18，部分可用 5，仅模拟器 4，开发中 6，还不能用 2">
 
 <table>
-<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>可用</b></td><td align="right"><b>17</b></td><td>已在我们的真机上确认</td></tr>
-<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>部分可用</b></td><td align="right"><b>6</b></td><td>真机能用，但有已知问题</td></tr>
+<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>可用</b></td><td align="right"><b>18</b></td><td>已在我们的真机上确认</td></tr>
+<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>部分可用</b></td><td align="right"><b>5</b></td><td>真机能用，但有已知问题</td></tr>
 <tr><td nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>仅模拟器</b></td><td align="right"><b>4</b></td><td>在模拟器通过，真机还没有确认</td></tr>
 <tr><td nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>开发中</b></td><td align="right"><b>6</b></td><td>正在编写、修复或测试</td></tr>
 <tr><td nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>还不能用</b></td><td align="right"><b>2</b></td><td>目前做不到</td></tr>
 </table>
 
-**正在真机测试：** 闪屏、耳机、返回键、通知灯的修复，还没有结果。<br>
-**接下来：** 蓝牙配对、更流畅的 YouTube、相机、硬件播放视频。
+**发布版里已包含，真机还没有确认：** 闪屏、返回键、通知灯的修复。<br>
+**接下来：** 死机、蓝牙配对、更流畅的 YouTube、相机、硬件播放视频。
 
 [更新记录](CHANGELOG.zh-CN.md) | [每个源码文件夹的状态](SOURCE-STATUS.zh-CN.md)
 
@@ -49,11 +50,11 @@
 <tr><td width="640"><img src="images/icons/clock.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>联网自动对时</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 仅模拟器</td></tr>
 <tr><th align="left">画面</th><th align="left">状态</th></tr>
 <tr><td width="640"><img src="images/icons/picture.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>由 GPU 画主屏幕</b><br>在“设置”&gt;“HTC HD2”里有开关</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
-<tr><td width="640"><img src="images/icons/fast.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>加快画面</b><br>会闪屏。修复正在真机测试</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
+<tr><td width="640"><img src="images/icons/fast.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>加快画面</b><br>会闪屏。修复已包含，真机还没有确认</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
 <tr><td width="640"><img src="images/icons/film.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>硬件播放视频</b></td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 开发中</td></tr>
 <tr><th align="left">声音</th><th align="left">状态</th></tr>
 <tr><td width="640"><img src="images/icons/speaker.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>扬声器</b><br>系统音效和 MP3</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
-<tr><td width="640"><img src="images/icons/headphones.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>有线耳机</b><br>左右声道一样。修复正在真机测试</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
+<tr><td width="640"><img src="images/icons/headphones.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>有线耳机</b><br>拔出时音乐可能不会暂停</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/mic.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>麦克风</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/vibrate.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>震动</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/btsound.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>蓝牙声音</b></td><td width="180" nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 还不能用</td></tr>
@@ -61,8 +62,8 @@
 <tr><td width="640"><img src="images/icons/wifi.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Wi-Fi</b><br>能扫描，能用密码连接。连接可能会断开</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
 <tr><td width="640"><img src="images/icons/airplane.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>飞行模式</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/globe.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Safari 上网（HTTPS）</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 仅模拟器</td></tr>
-<tr><td width="640"><img src="images/icons/bluetooth.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>蓝牙</b><br>能找到附近的设备，配对失败</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
-<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>GPS 测试能收到信号。为了省电，每次开机后“定位服务”都是关闭的。开关的修复正在真机测试</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
+<tr><td width="640"><img src="images/icons/bluetooth.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>蓝牙</b><br>能找到附近的设备，配对失败。发布版不包含</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
+<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>还不可靠：以前能找到卫星，现在找不到。为了省电，每次开机后“定位服务”都是关闭的</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
 <tr><td width="640"><img src="images/icons/usb.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>USB 串口调试</b><br>开发用</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/phone.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>电话、短信、移动数据</b></td><td width="180" nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 还不能用</td></tr>
 <tr><th align="left">感应器和相机</th><th align="left">状态</th></tr>
@@ -74,8 +75,8 @@
 <tr><td width="640"><img src="images/icons/volume.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>音量键和静音键</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/keylight.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>按键灯</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><td width="640"><img src="images/icons/charge.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>充电灯</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
-<tr><td width="640"><img src="images/icons/back.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>返回键</b><br>最新版本里不能用。修复正在真机测试</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 开发中</td></tr>
-<tr><td width="640"><img src="images/icons/bell.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>通知灯</b><br>不会闪烁。修复正在真机测试</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 开发中</td></tr>
+<tr><td width="640"><img src="images/icons/back.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>返回键</b><br>修复已包含，真机还没有确认</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 开发中</td></tr>
+<tr><td width="640"><img src="images/icons/bell.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>通知灯</b><br>修复已包含，真机还没有确认</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 开发中</td></tr>
 <tr><td width="640"><img src="images/icons/torch.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>手电筒</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 可用</td></tr>
 <tr><th align="left">App</th><th align="left">状态</th></tr>
 <tr><td width="640"><img src="images/icons/video.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>YouTube</b><br>能播放，有点卡，加载慢，只有横着的画面</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; 部分可用</td></tr>
@@ -94,19 +95,31 @@
 | **Safari 打开 Google（HTTPS）** | **Wi-Fi 图标，联网自动对时** | **关机** |
 | <img src="images/safari-google.png" width="240"> | <img src="images/wifi-icon-clock.png" width="240"> | <img src="images/power-off.png" width="240"> |
 
-## 安装
+## 怎样安装
 
-现在还没有下载包，所以今天还不能安装。
+从 [2026 年 12 月 25 日的发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)下载 `HD2-iOS6-update-20261225.zip`。
 
-到时需要准备：
+需要准备：
 
 - 能用 MAGLDR 的 HTC HD2
-- 已经装好 **RUN55** 的 SD 卡，里面有 `ios6`、`IOS7`、`XNU6P` 三个文件夹。RUN55 是原始移植的完整版，含有苹果文件，所以这里不提供。
+- 已经装好 **RUN55** 并且能开机的 SD 卡，里面有 `ios6`、`IOS7`、`XNU6P` 三个文件夹。RUN55 是原始移植的完整版，含有苹果文件，所以这里不提供。
 - 一台装了 [Python 3.8](https://www.python.org/downloads/) 或更新版本的电脑
 
-详细步骤会和发布版一起提供。要自己准备的文件见[需要自己准备的文件](SUPPLY-FILES.zh-CN.md)。
+步骤：
 
-> 手机会把连上的 Wi-Fi 存进 SD 卡根目录的 `HD2WIFI.CFG`。这个文件等于你的 Wi-Fi 密码，不要分享给别人。
+1. 把整张 SD 卡复制到电脑，作为备份。
+2. 解压下载的 zip，在里面打开命令行。`G:` 是 SD 卡的盘符。
+3. 先检查，这一步不会写入：`python install.py G: --check`
+4. 安装，时区换成你自己的：`python install.py G: --timezone Asia/Shanghai`
+5. 保留生成的 `undo-….z`。安全弹出 SD 卡，装回手机。
+6. 在 MAGLDR 的 AD SD 里选 `XNUNEW`，等到锁屏出现。
+7. 在“设置”>“Wi-Fi”里连接网络。
+
+还原：在 MAGLDR 里选 `XNU6P` 就能启动旧版本。用 `python install.py G: --undo undo-….z` 可以还原系统镜像。
+
+详细步骤、已知问题和不能开机时怎么办，都写在[发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)。要自己准备的文件见[需要自己准备的文件](SUPPLY-FILES.zh-CN.md)。
+
+> 手机会把连上的 Wi-Fi 存进 SD 卡根目录的 `HD2WIFI.CFG`，把设置存进 `HD2SAVE.BIN`。前一个等于你的 Wi-Fi 密码，这两个文件都不要分享给别人。
 
 ## 按键
 
@@ -115,7 +128,7 @@
 | 开机时 | 音量下 | 在苹果标志和详细日志之间切换 |
 | 开机完成后 | 音量上 / 下 | 调音量，显示 iOS 自己的音量图标 |
 | 开机完成后 | 绿色接听键 | 静音，再按一次恢复铃声。和 iPhone 一样，不会关掉正在放的音乐 |
-| 开机完成后 | 返回键 | 在 App 里回到上一页，或关闭键盘。最新版本里不能用，修复正在测试 |
+| 开机完成后 | 返回键 | 在 App 里回到上一页，或关闭键盘。修复已包含，真机还没有确认 |
 | 开机完成后 | 长按电源键 | 显示滑动关机 |
 
 ## 源码目录

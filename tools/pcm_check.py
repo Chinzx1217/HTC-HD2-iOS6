@@ -18,7 +18,7 @@ def load(f):
         d=open(f,'rb').read(); i=d.index(b'desc'); rate=struct.unpack('>d',d[i+12:i+20])[0]; fl=struct.unpack('>I',d[i+24:i+28])[0]; ch=struct.unpack('>I',d[i+36:i+40])[0]
         j=d.index(b'data',i+40); s=np.frombuffer(d[j+16:j+16+(len(d)-j-16)//2*2],'<i2' if fl&2 else '>i2').reshape(-1,ch)[:,0].astype(float)
         assert rate==44100; return s
-    raw=subprocess.run([r'E:\Download\Ai Project\VideoBoost\tools\ffmpeg\ffmpeg.exe','-v','error','-i',f,'-f','s16le','-ac','2','-ar','44100','-'],capture_output=True).stdout
+    raw=subprocess.run([os.environ.get('FFMPEG','ffmpeg'),'-v','error','-i',f,'-f','s16le','-ac','2','-ar','44100','-'],capture_output=True).stdout
     return np.frombuffer(raw,'<i2').reshape(-1,2)[:44100*95,0].astype(float)
 src=load(sys.argv[2]) if len(sys.argv)>2 else None
 lo=float(sys.argv[3]) if len(sys.argv)>3 else 0; hi=float(sys.argv[4]) if len(sys.argv)>4 else 1e9

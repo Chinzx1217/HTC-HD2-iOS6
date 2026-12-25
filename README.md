@@ -14,24 +14,25 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 <h3 align="center">If you like this project, please subscribe to my YouTube channel: <a href="https://www.youtube.com/@xiaohei1217">小黑 (@xiaohei1217)</a></h3>
 
 > **Work in progress**
-> There is no download yet. The first release comes when the faults of the current version are repaired.
+> The first package is out: [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25), with [install steps](#how-to-install).<br>
+> The phone can still freeze: the picture stays stuck while the sound goes on. Read the known faults in the release first.
 
 ## Progress
 
-State of 25 December 2026: **17 of 35 functions work on our phone**, 6 more work partly.
+State of 25 December 2026: **18 of 35 functions work on our phone**, 5 more work partly.
 
-<img src="images/progress.svg" width="100%" alt="Works 17, Partly 6, Emulator only 4, In work 6, Not yet 2">
+<img src="images/progress.svg" width="100%" alt="Works 18, Partly 5, Emulator only 4, In work 6, Not yet 2">
 
 <table>
-<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Works</b></td><td align="right"><b>17</b></td><td>confirmed on our phone</td></tr>
-<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Partly</b></td><td align="right"><b>6</b></td><td>works on the phone, with a known fault</td></tr>
+<tr><td nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Works</b></td><td align="right"><b>18</b></td><td>confirmed on our phone</td></tr>
+<tr><td nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Partly</b></td><td align="right"><b>5</b></td><td>works on the phone, with a known fault</td></tr>
 <tr><td nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Emulator only</b></td><td align="right"><b>4</b></td><td>passed in the emulator, not confirmed on the phone</td></tr>
 <tr><td nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>In work</b></td><td align="right"><b>6</b></td><td>being written, repaired or tested</td></tr>
 <tr><td nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; <b>Not yet</b></td><td align="right"><b>2</b></td><td>not possible yet</td></tr>
 </table>
 
-**Being tested on the phone now:** repairs for the flicker, the headphones, the back key and the notification light. No result yet.<br>
-**Next:** Bluetooth pairing, smoother YouTube, camera, hardware video.
+**In the release, not confirmed on the phone yet:** repairs for the flicker, the back key and the notification light.<br>
+**Next:** the freeze, Bluetooth pairing, smoother YouTube, camera, hardware video.
 
 [Changelog](CHANGELOG.md) | [State of every source folder](SOURCE-STATUS.md)
 
@@ -49,11 +50,11 @@ State of 25 December 2026: **17 of 35 functions work on our phone**, 6 more work
 <tr><td width="640"><img src="images/icons/clock.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Clock set over Wi-Fi</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
 <tr><th align="left">Picture</th><th align="left">State</th></tr>
 <tr><td width="640"><img src="images/icons/picture.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Home screen drawn by the GPU</b><br>With a switch in Settings &gt; HTC HD2</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
-<tr><td width="640"><img src="images/icons/fast.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Faster Picture</b><br>Flickers. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/fast.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Faster Picture</b><br>Flickers. A repair is included, not confirmed on the phone yet</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
 <tr><td width="640"><img src="images/icons/film.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Video played by the hardware</b></td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
 <tr><th align="left">Sound</th><th align="left">State</th></tr>
 <tr><td width="640"><img src="images/icons/speaker.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Speaker</b><br>System sounds and MP3</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
-<tr><td width="640"><img src="images/icons/headphones.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Wired headphones</b><br>Left and right sound the same. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/headphones.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Wired headphones</b><br>Music may go on when they are pulled out</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/mic.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Microphone</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/vibrate.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Vibration</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/btsound.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Bluetooth sound</b></td><td width="180" nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Not yet</td></tr>
@@ -61,8 +62,8 @@ State of 25 December 2026: **17 of 35 functions work on our phone**, 6 more work
 <tr><td width="640"><img src="images/icons/wifi.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Wi-Fi</b><br>Finds networks and joins with a password. It can lose the connection</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
 <tr><td width="640"><img src="images/icons/airplane.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Airplane mode</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/globe.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Safari with HTTPS</b></td><td width="180" nowrap><img src="images/state/emulator.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Emulator only</td></tr>
-<tr><td width="640"><img src="images/icons/bluetooth.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Bluetooth</b><br>Finds devices nearby. Pairing fails</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
-<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>The GPS test receives. Location Services is off after every start to save the battery. A repair for its switch is being tested on the phone</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/bluetooth.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Bluetooth</b><br>Finds devices nearby. Pairing fails. Not in the release</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
+<tr><td width="640"><img src="images/icons/gps.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>GPS</b><br>Not reliable yet: it found satellites before and finds none now. Location Services is off after every start to save the battery</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
 <tr><td width="640"><img src="images/icons/usb.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>USB serial monitor</b><br>For development</td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/phone.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Calls, SMS, mobile data</b></td><td width="180" nowrap><img src="images/state/notyet.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Not yet</td></tr>
 <tr><th align="left">Sensors and camera</th><th align="left">State</th></tr>
@@ -74,8 +75,8 @@ State of 25 December 2026: **17 of 35 functions work on our phone**, 6 more work
 <tr><td width="640"><img src="images/icons/volume.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Volume keys and mute key</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/keylight.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Light of the keys</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><td width="640"><img src="images/icons/charge.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Charging light</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
-<tr><td width="640"><img src="images/icons/back.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Back key</b><br>Does not work with the latest version. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
-<tr><td width="640"><img src="images/icons/bell.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Notification light</b><br>Does not blink. A repair is being tested on the phone</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
+<tr><td width="640"><img src="images/icons/back.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Back key</b><br>A repair is included, not confirmed on the phone yet</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
+<tr><td width="640"><img src="images/icons/bell.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Notification light</b><br>A repair is included, not confirmed on the phone yet</td><td width="180" nowrap><img src="images/state/work.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; In work</td></tr>
 <tr><td width="640"><img src="images/icons/torch.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>Flashlight</b></td><td width="180" nowrap><img src="images/state/works.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Works</td></tr>
 <tr><th align="left">Apps</th><th align="left">State</th></tr>
 <tr><td width="640"><img src="images/icons/video.svg" width="32" height="32" alt="" align="absmiddle">&nbsp; <b>YouTube</b><br>Plays films, a bit choppy. Loads slowly, and the picture always lies on its side</td><td width="180" nowrap><img src="images/state/partly.svg" width="16" height="16" alt="" align="absmiddle">&nbsp; Partly</td></tr>
@@ -94,19 +95,31 @@ From the emulator.
 | **Safari: Google over HTTPS** | **Wi-Fi icon, clock set from the network** | **Power off** |
 | <img src="images/safari-google.png" width="240"> | <img src="images/wifi-icon-clock.png" width="240"> | <img src="images/power-off.png" width="240"> |
 
-## Install
+## How to install
 
-There is no download yet, so this cannot be installed today.
+Download `HD2-iOS6-update-20261225.zip` from the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
-You will need:
+You need:
 
 - an HTC HD2 with MAGLDR
-- an SD card that already holds **RUN55**, with the folders `ios6`, `IOS7` and `XNU6P`. RUN55 is the complete build of the original port. It contains Apple files, so it is not provided here.
+- an SD card that already holds **RUN55** and starts, with the folders `ios6`, `IOS7` and `XNU6P`. RUN55 is the complete build of the original port. It contains Apple files, so it is not provided here.
 - a computer with [Python 3.8](https://www.python.org/downloads/) or newer
 
-Step-by-step instructions come with the release. What you must supply yourself: [Files you must supply yourself](SUPPLY-FILES.md).
+Steps:
 
-> The phone saves the network it joins in `HD2WIFI.CFG` in the root of the SD card. That file is as good as your Wi-Fi password: do not share it.
+1. Copy the whole SD card to the computer as a backup.
+2. Unpack the zip and open a command line in its folder. `G:` is the drive of the card.
+3. Check first. This writes nothing: `python install.py G: --check`
+4. Install, with your own time zone: `python install.py G: --timezone Europe/London`
+5. Keep the new file `undo-….z`. Eject the card safely and put it back into the phone.
+6. In MAGLDR, choose `XNUNEW` under AD SD and wait for the lock screen.
+7. Join your network in Settings > Wi-Fi.
+
+The way back: choose `XNU6P` in MAGLDR to start the old version. `python install.py G: --undo undo-….z` puts the old system image back.
+
+All steps, the known faults and what to do if it does not start are in the [release](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25). What you must supply yourself: [Files you must supply yourself](SUPPLY-FILES.md).
+
+> The phone saves the network it joins in `HD2WIFI.CFG` and your settings in `HD2SAVE.BIN`, in the root of the SD card. The first is as good as your Wi-Fi password: do not share these files.
 
 ## Buttons
 
@@ -115,7 +128,7 @@ Step-by-step instructions come with the release. What you must supply yourself: 
 | During boot | Volume down | Switches between the Apple logo and the verbose log |
 | After boot | Volume up / down | Volume, with the iOS volume display |
 | After boot | Green call key | Mute; press again to turn the ringer back on. As on an iPhone, music keeps playing |
-| After boot | Back key | Goes back one page inside an app, or closes the keyboard. Does not work with the latest version; a repair is being tested |
+| After boot | Back key | Goes back one page inside an app, or closes the keyboard. A repair is included, not confirmed on the phone yet |
 | After boot | Hold power | Shows the power-off slider |
 
 ## Source layout

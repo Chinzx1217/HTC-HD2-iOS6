@@ -1,7 +1,7 @@
 #!/bin/bash
 export PATH=/usr/bin:/bin:$PATH
 # Syntax-only check of one iokit C++ file against the exported kernel headers (no kernel build, writes nothing).
-X="/e/Download/Ai Project/HTC-HD2-iOS6-FINAL/work/xnu-hd2/xnu"
+X="${XNU:-$(cd "$(dirname "$0")/../.." && pwd)/xnu-hd2/xnu}"   # kernel tree; XNU=... for another place
 E="$X/BUILD/obj/EXPORT_HDRS"
 O="$X/BUILD/obj/RELEASE_ARM_QSD8250_LEO"
 CL=/e/Tools/ndk-r23c/android-ndk-r23c/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe

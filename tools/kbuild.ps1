@@ -1,7 +1,7 @@
 # Full HD2 kernel build cycle on Windows: build, sandbox relink until the
 # bindings stop moving, repack.  usage: kbuild.ps1 <out-zImage>
 param([Parameter(Mandatory=$true)][string]$Out)
-$w = 'E:\Download\Ai Project\HTC-HD2-iOS6-FINAL\work'
+$w = Split-Path $PSScriptRoot
 $o = "$w\xnu-hd2\xnu\BUILD\obj\RELEASE_ARM_QSD8250_LEO"
 $inc = "$w\xnu-hd2\xnu\security\leo_photos_sandbox_payload.inc"
 $apl = "$w\xnu-hd2\xnu\iokit\Drivers\KernelBuiltIn\ARM\AppleARMPlatform"

@@ -5,9 +5,10 @@ Apple's Sandbox marks each app P_SUGID at exec, so dyld drops DYLD_INSERT_LIBRAR
 kernel had added the string, dyld removed its pointer). Here issetugid() alone answers 0 for a program that
 the kernel itself started with leo-back.dylib. P_SUGID stays set, so ptrace and proc_info protect it as
 before. A program that already comes with any DYLD_ variable never gets the library or this answer."""
+import os
 import sys
 
-K = r'E:\Download\Ai Project\HTC-HD2-iOS6-FINAL\work\xnu-hd2\xnu\bsd\kern'
+K = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + r'\xnu-hd2\xnu\bsd\kern'
 EDITS = [
     (K + r'\kern_exec.c', [
         ('		if (!strncmp(s, LEO_BACK_VAR, sizeof(LEO_BACK_VAR) - 1))\n			return 0;\n',

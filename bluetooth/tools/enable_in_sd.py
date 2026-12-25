@@ -1,7 +1,7 @@
 """Plan enable_daemons for the rootfs inside a FAT32 disk image / SD drive.
  enable_in_sd.py DISK OUT.json plist...   (reads DISK only)"""
 import sys,os,builtins
-W=r'E:\Download\Ai Project\HTC-HD2-iOS6-FINAL\work'
+W=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0]=[W+r'\wifi-panel\tools',W+r'\bt-rootfs\tools']
 import rootfs_patch as rp, bt_enable_daemons as m
 disk,out,names=sys.argv[1],sys.argv[2],sys.argv[3:]

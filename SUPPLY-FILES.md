@@ -6,14 +6,14 @@ Apple's files, HTC's firmware and artwork and our own data are not in this repos
 
 ## To install the release
 
-There is no release yet. This is what the installer in `installer/` needs.
+This is what the installer of the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25) needs. Its source is in `installer/`.
 
 | What | What for | From where | Place and name | If it is missing |
 |---|---|---|---|---|
 | RUN55, the complete build of the original port | iOS itself, Wi-Fi firmware, sandbox modules, Apple logo | your own working RUN55 card | on the SD card: `ios6/ROOTFS.HFS`, `IOS7/`, `XNU6P/zImage` | the installer stops and writes nothing |
 | RUN55's `zImage`, if it is no longer in `XNU6P` | the installer takes the Wi-Fi firmware and sandbox modules out of it | your RUN55 backup | any place: `--zimage FILE` | the installer stops |
 
-You supply nothing else: the installer makes the boot logo from the system image on your card, a random MAC address, and an empty `HD2WIFI.CFG`. How to make a RUN55 card from your own iOS 6.1.6 files is not described here yet.
+You supply nothing else: the installer makes the boot logo from the system image on your card, a random MAC address, an empty `HD2WIFI.CFG`, and an empty `HD2SAVE.BIN` in which the phone keeps its settings. How to make a RUN55 card from your own iOS 6.1.6 files is not described here yet.
 
 ## To build from source
 

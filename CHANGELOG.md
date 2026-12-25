@@ -2,9 +2,20 @@
 
 [中文](CHANGELOG.zh-CN.md) | [Back to the main page](README.md) | [Source status](SOURCE-STATUS.md)
 
-This page is about the source. There is no download yet.
+The first package is the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
 ## 25 December 2026
+
+**First package** ([release](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)): it updates a RUN55 card. It was tested in the emulator. Its kernel was built anew without our phone's address, Apple's USB number, Bluetooth firmware and keychain code, and has not run on a real phone yet. Bluetooth is not included.
+
+New in the installer: Bluetooth is out, and it makes an empty `HD2SAVE.BIN`. Without that file the phone keeps no settings.
+
+Seen on our phone:
+
+- It can freeze: the picture stays lit and stuck, sound goes on, and the screen cannot be switched off. The cause is not known.
+- Touch can stop while the picture still moves.
+- Wired headphones work.
+- Voice Control closes at once, screenshots do not appear in Photos, and GPS finds no satellites now, though it did before.
 
 Works on the phone:
 
