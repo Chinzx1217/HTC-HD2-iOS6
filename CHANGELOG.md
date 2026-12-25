@@ -4,6 +4,30 @@
 
 The first package is the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
+## 25 December 2026, afternoon
+
+Except for two fingers, none of this is in the package of 25 December.
+
+Confirmed on our phone:
+
+- **Bluetooth pairing**: Pairs and connects with real headphones. Pairing is not kept after a restart yet.
+- **Two fingers**: The phone follows two fingers at once.
+
+Still in test:
+
+- **Bluetooth music**: Plays through real headphones, but with gaps. A repair is being tested.
+- **Auto-brightness**: Written, not yet confirmed on a phone.
+- **Power off and restart with keys**: Power key: 5 seconds during the start or 10 seconds later switches off. Home and power for 10 seconds restarts. Passed in the emulator, not yet confirmed on a phone.
+- **Weather**: Data from open-meteo.com. Finding your place by itself is in test.
+- **Maps**: Our own app in the look of the original, with maps from OpenStreetMap. Passed in the emulator, not yet confirmed on a phone.
+- **Voice Control**: Opens. The repaired panel is in test, and understanding speech is not confirmed yet.
+- **Quick switches**: Press Home twice and swipe: Wi-Fi, Bluetooth, GPS, brightness, volume. Passed in the emulator, not yet confirmed on a phone.
+- **Screenshots in Photos**: The phone takes them, but they do not appear in Photos yet. A repair is being tested.
+- **Safari**: Opens websites, but many do not load because they need newer encryption. A repair passed in the emulator, not yet confirmed on a phone.
+- **FM radio**: Our own app. Plug in wired headphones: their cable is the antenna. The app opens in the emulator; reception is not tested yet.
+- **Cydia**: Opens in the emulator, not yet confirmed on a phone.
+- **Photos kept after a restart**: On a phone they are gone after a restart now. A repair passed in the emulator, not yet confirmed on a phone.
+
 ## 25 December 2026, after the package
 
 None of the new parts below is in the package of 25 December.

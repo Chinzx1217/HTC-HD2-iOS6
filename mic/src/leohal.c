@@ -26,6 +26,7 @@
 #include <mach/mach_time.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include "IOS6LeoAudio.h"
+#include "leo_check.h"
 
 typedef struct { uint32_t selector, scope, element; } Address;
 typedef struct Host Host;
@@ -38,6 +39,8 @@ struct Host { /* PhysicalDevicePlugInHostInfo, 28 bytes */
 	void *owner;
 	OSStatus (*objectsPublishedAndDied)(Host *, uint32_t owner, uint32_t created, const uint32_t *createdIDs, uint32_t died, const uint32_t *diedIDs);
 };
+#include <pthread.h>
+#include <unistd.h>
 extern int sysctlbyname(const char *, void *, size_t *, void *, size_t);
 extern OSStatus AudioObjectCreate(uint32_t pluginID, uint32_t owner, uint32_t classID, uint32_t *outID);
 /* IOKit has no public iOS headers; these are its real armv7 exports. */
@@ -84,10 +87,16 @@ static struct {
 	float volume[8];                /* by element: 0 master, 1 headphones, 4 speaker */
 	uint32_t mute[8];               /* the same; [7] is 'dmut', the whole device */
 	float micGain;                  /* dB that VirtualAudio sets for the microphone: only kept */
-	uint32_t jack;
+	uint32_t jack;                  /* 1: headphones, as iOS was told */
+	int volumeSet;                  /* iOS has given the headphones a volume of their own */
 	uint32_t micPos;
 	int micFlow;                    /* 0 not reading, 1 waiting for enough frames, 2 reading */
 } g;
+
+/* The file may have 16384 bytes and its first two pages are full: tables and strings live in the half empty data page. */
+#define ROOMY(type) __attribute__((section("__DATA,__data"))) type
+static ROOMY(char) S_CHECK[] = "kern.leocheck", S_ENGINE[] = "IOS6LeoAudio", S_MODEL[] = "hw.model", S_VAR[] = "/private/var",
+	S_VA[] = "VirtualAudio", S_CEL[] = "/Celestial";
 
 /* ---- counters: words the kernel's "astat" prints ---- */
 static uint32_t cleared;
@@ -105,7 +114,7 @@ static void engine_connect(void)
 {
 	if (g.shm || g.tried) return;
 	g.tried = 1;                    /* once per load: no service means "Null device" for good */
-	CFMutableDictionaryRef match = IOServiceMatching("IOS6LeoAudio");
+	CFMutableDictionaryRef match = IOServiceMatching(S_ENGINE);
 	mach_port_t service = match ? IOServiceGetMatchingService(0, match) : 0;   /* consumes match */
 	if (!service) return;
 	mach_port_t connect = 0;
@@ -139,9 +148,40 @@ static void engine_gain(void)
 {
 	uint32_t at = g.jack ? 1 : 4;
 	float v = g.mute[0] | g.mute[at] | g.mute[7] ? 0.0f : g.volume[0] * g.volume[at];
-	uint64_t gain = (uint64_t)(v * v * 32768.0f);   /* scalar volume -> linear gain */
+	/* scalar volume -> linear gain; headphones: the same at the top, silent at 0, 11 dB less at the lowest step */
+	float w = v;
+	if (g.jack) w *= 0.25f + 0.75f * v;
+	uint64_t gain = (uint64_t)(v * w * 32768.0f);
 	if (gain > 32768) gain = 32768;
 	engine_call(LEO_AUDIO_CALL_VOLUME, &gain, 1);
+}
+/* The headphone contact. Until 24 Dec nobody set g.jack: iOS took the plug for its
+ * loudspeaker, and for that one VirtualAudio (N81: DSPReformatter, 'dmix') makes one
+ * channel out of two and puts it on both sides. The kernel has the contact in
+ * kern.leocheck after the first sound; without that the output of the last run counts.
+ * Two equal answers in a row, half a second apart. Own thread: the host's IO thread and
+ * its property calls must not wait for a route change. */
+static void *jack_thread(void *none)
+{
+	static ROOMY(Address) where = { FCC('j','a','c','k'), FCC('o','u','t','p'), 0 };
+	uint32_t before = 0;
+	(void)none;
+	for (;;) {
+		struct leo_check_state s;
+		size_t n = sizeof s;
+		uint32_t now = g.shm[LEO_AUDIO_SHM_JACK];
+		usleep(500000);
+		if (!sysctlbyname(S_CHECK, &s, &n, 0, 0) && s.version == LEO_CHECK_VERSION && s.jack != LEO_JACK_UNKNOWN)
+			now = s.jack == LEO_JACK_IN;
+		if (now == before && now != g.jack) {
+			if (!g.volumeSet) g.volume[1] = g.volume[4];    /* never louder than the loudspeaker was set */
+			g.jack = now;
+			engine_gain();
+			g.host->propertiesChanged(g.host, g.device, 1, &where);
+		}
+		before = now;
+	}
+	return 0;
 }
 /* Consistent copy of the kernel's frame clock. */
 static void engine_clock(uint32_t *done, uint64_t *host, uint32_t *fed)
@@ -358,7 +398,7 @@ static int model_sysctl(const char *name, void *old, size_t *length, void *new, 
 	((void (*)(void))(uintptr_t)(va_slide + 0x86ed))();     /* its log settings, then full detail */
 	((uint32_t *)(va_slide + 0x236980))[1] = ((uint32_t *)(va_slide + 0x236980))[2] = 5;
 #endif
-	if (!strcmp(name, "hw.model") && old && length && *length >= 6) {
+	if (!strcmp(name, S_MODEL) && old && length && *length >= 6) {
 		memcpy(old, "N81AP", 6);
 		*length = 6;
 		return 0;
@@ -414,7 +454,7 @@ static uint64_t *recReserve;
 static void recorder_room(void)
 {
 	union { uint32_t bsize; uint64_t w[270]; } fs;      /* w[2] = free blocks */
-	if (recReserve && !statfs64("/private/var", &fs)) {
+	if (recReserve && !statfs64(S_VAR, &fs)) {
 		uint64_t room = fs.w[2] * fs.bsize;
 		*recReserve = room > 2 * REC_ROOM ? room - REC_ROOM : REC_ROOM;
 	}
@@ -423,10 +463,10 @@ static void image_added(const void *mh, intptr_t slide)
 {
 	uint32_t i = 0, n = _dyld_image_count();
 	while (i < n && _dyld_get_image_header(i) != mh) i++;
-	if (i < n && strstr(_dyld_get_image_name(i), "/Celestial") && *(const uint32_t *)(slide + CEL_CHECK) == 0xaf02b5b0)
+	if (i < n && strstr(_dyld_get_image_name(i), S_CEL) && *(const uint32_t *)(slide + CEL_CHECK) == 0xaf02b5b0)
 		recReserve = (uint64_t *)(slide + CEL_RESERVE);
-	if (va_slide || i == n || !strstr(_dyld_get_image_name(i), "VirtualAudio")) return;
-	if (strcmp((const char *)(slide + VA_HWMODEL), "hw.model")) return;   /* another version: leave it alone */
+	if (va_slide || i == n || !strstr(_dyld_get_image_name(i), S_VA)) return;
+	if (strcmp((const char *)(slide + VA_HWMODEL), S_MODEL)) return;   /* another version: leave it alone */
 	va_slide = (uint32_t)slide;
 	*(uint32_t *)(slide + VA_SYSCTL) = (uint32_t)(uintptr_t)model_sysctl;
 	uint32_t *slot = (uint32_t *)(slide + VA_SETSIZE);
@@ -452,7 +492,6 @@ OSStatus PhysicalDevicePlugIn_Teardown(void)
 		host->devicesDied(host, 1, &g.device);
 	}
 	g.device = g.stream = g.control = g.input = 0;
-	free(g.io);
 	g.io = 0;
 	return 0;
 }
@@ -486,11 +525,11 @@ OSStatus PhysicalDevicePlugIn_PerformDeviceConfigChange(uint32_t device, void *i
 	return 0;
 }
 
-static const uint32_t zeros[] = { FCC('c','e','l','m'), FCC('c','l','k','d'), FCC('d','f','l','t'), FCC('g','o','n','e'), FCC('i','s','u','b'),
+static ROOMY(uint32_t) zeros[] = { FCC('c','e','l','m'), FCC('c','l','k','d'), FCC('d','f','l','t'), FCC('g','o','n','e'), FCC('i','s','u','b'),
 	FCC('l','c','d','v'), FCC('l','c','s','d'), FCC('l','c','s','v'), FCC('l','t','n','c'), FCC('m','d','d','#'), FCC('m','d','d','s'),
 	FCC('p','l','u','g'), FCC('s','a','f','t'), FCC('s','c','h','n'), FCC('s','f','l','t'), FCC('s','m','u','t'),
 	FCC('s','o','l','o'), FCC('v','2','d','b'), 0 };
-static const uint32_t ones[] = { FCC('h','i','d','n'), FCC('l','i','v','n'), FCC('s','c','a','i'), FCC('s','c','c','i'), 0 };
+static ROOMY(uint32_t) ones[] = { FCC('h','i','d','n'), FCC('l','i','v','n'), FCC('s','c','a','i'), FCC('s','c','c','i'), 0 };
 static int in_list(const uint32_t *list, uint32_t selector)
 {
 	for (; *list; list++) if (*list == selector) return 1;
@@ -619,7 +658,7 @@ OSStatus PhysicalDevicePlugIn_ObjectGetPropertyData(uint32_t object, const Addre
 	*ioSize = (uint32_t)n;
 	return 0;
 }
-static const uint32_t settable[] = { FCC('d','m','u','t'), FCC('a','s','r','t'), FCC('c','d','f','t'), FCC('c','s','r','c'), FCC('g','o','i','n'), FCC('i','s','u','b'),
+static ROOMY(uint32_t) settable[] = { FCC('d','m','u','t'), FCC('a','s','r','t'), FCC('c','d','f','t'), FCC('c','s','r','c'), FCC('g','o','i','n'), FCC('i','s','u','b'),
 	FCC('l','c','s','v'), FCC('l','i','s','a'), FCC('l','i','s','r'), FCC('m','d','d','s'), FCC('m','u','t','e'), FCC('n','s','r','t'),
 	FCC('o','i','n','k'), FCC('p','f','t',' '), FCC('s','a','c','t'), FCC('s','c','c','i'), FCC('s','f','m','t'), FCC('s','m','u','t'),
 	FCC('s','o','l','o'), FCC('s','p','a','n'), FCC('s','s','r','c'), FCC('s','v','l','d'), FCC('v','o','l','d'), FCC('s','v','l','m'),
@@ -656,6 +695,8 @@ OSStatus PhysicalDevicePlugIn_ObjectSetPropertyData(uint32_t object, const Addre
 			g.running = 1;
 			engine_gain();
 			engine_call(LEO_AUDIO_CALL_START, 0, 0);
+			pthread_t t;
+			if (g.shm && g.tried == 1 && !pthread_create(&t, 0, jack_thread, 0)) g.tried = 2;
 		} else if (!word && g.running) {
 			g.running = 0;
 			engine_call(LEO_AUDIO_CALL_STOP, 0, 0);
@@ -670,7 +711,7 @@ OSStatus PhysicalDevicePlugIn_ObjectSetPropertyData(uint32_t object, const Addre
 		float f;
 		memcpy(&f, data, 4);
 		if (s == FCC('v','o','l','d')) f = f <= -30.0f ? 0.0f : 1.0f + f / 30.0f;
-		if (f >= 0.0f && f <= 1.0f) { g.volume[address->element & 7] = f; engine_gain(); }
+		if (f >= 0.0f && f <= 1.0f) { g.volume[address->element & 7] = f; if (address->element == 1) g.volumeSet = 1; engine_gain(); }
 	}
 	return 0;
 }

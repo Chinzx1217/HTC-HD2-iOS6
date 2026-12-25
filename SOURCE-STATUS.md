@@ -1,4 +1,4 @@
-# Source status, 24 December 2026
+# Source status, 25 December 2026
 
 [中文](SOURCE-STATUS.zh-CN.md) | [Back to the main page](README.md) | [Files you must supply yourself](SUPPLY-FILES.md)
 
@@ -17,7 +17,7 @@ These folders are our work after the kernel tree in `kernel/`. Most are patches:
 | `compass/` | AKM8973 compass, correction of the phone's own field, axis map | Phone |
 | `accel/`, `multitouch/accel-fix/` | accelerometer; new start after a bus fault | Phone |
 | `mic/` | microphone for iOS (`leo_mic=8000`) and the sound plug-in that reads it | Phone |
-| `multitouch/` | two fingers (`leo_touch_multi=1`), delay measurement, slow drags (`leo_touch_slow=1`) | In the kernel on the phone. The emulator has one finger only; we have no recorded two-finger test |
+| `multitouch/` | two fingers (`leo_touch_multi=1`), delay measurement, slow drags (`leo_touch_slow=1`) | In the kernel on the phone. Two fingers work on the phone (25 December) |
 | `keylight/` | light of the five keys | In the kernel on the phone, starts there |
 | `keyvib/` | short vibration for the on-screen keyboard | In the kernel on the phone, off until chosen; vibration itself not confirmed |
 | `standby2/` | faster screen on/off (`leo_offfast=1`) | Experimental: PC test. In the kernel on the phone, but not switched on there |
@@ -36,9 +36,23 @@ These folders are our work after the kernel tree in `kernel/`. Most are patches:
 | `panel-start/` | against the flicker: no start command for each new picture. Goes on top of `show3/` | Being tested on the phone |
 | `winkey/back-keyboard/` | the back key closes the on-screen keyboard | On the phone the back key did not work with this version. A repair, not in this source yet, is being tested |
 | `youtube/` | YouTube app with its own player | Phone: plays films, a bit choppy; loading is slow; the picture always lies on its side. The player's buttons had to be held for about one second; a change is in the source, not confirmed on the phone |
+| `bootpower/` | power key: hold 5 seconds during the start, or 10 seconds later, to switch off | Emulator |
+| `bootvib/` | two short vibrations at every start (`leo_vib_start=1`) | Experimental: PC tests, not confirmed on a phone |
+| `flicker2/`, `flicker3/` | two more repairs for the flicker, both off until chosen | Experimental: PC tests, not confirmed on a phone |
+| `switches/` | quick switches in the bar of running apps | Emulator |
+| `maps/` | our own map app. The pictures are drawn by `tools/draw_art.py` | Emulator |
+| `web/` | TLS 1.2 and 1.3 for the network code of iOS 6, with Mbed TLS | Emulator |
+| `voice/` | repair of the Voice Control panel | In test, only PC tests recorded. Understanding speech is not confirmed |
+| `weather/place/` | finds your place for the Weather app | In test, not confirmed on a phone |
+| `fm/` | FM radio: kernel part and our own app | The app opens in the emulator. Reception is not tested |
+| `photovol/` | saves the pictures of the phone before the system file changes, and puts them back | Experimental: PC tests, not confirmed on a phone. It needs a file tool that is not here yet |
+| `light/smooth/`, `light/auto/` | automatic brightness in small steps (`leo_als=3`) | Experimental: PC tests, not confirmed on a phone |
+| `light/accel/`, `light/i2c/`, `light/touchbus/` | tilt sensor without long pauses, repairs of the bus it shares with the touch panel | Experimental: PC tests, not confirmed on a phone |
 | `out/b12_install.py` | puts tonight's version on the card, with a way back | For our own build only: it compares SHA-256 values, and those built files are not published |
 
 Notes inside the scripts were written while we worked, so a remark like "not tested yet" there can be older than this table.
+
+The folders added on 25 December are not in the package of 25 December and were not tried on the kernel tree of this repository. Today's new source for the camera, GPS, SIM card and hardware video decoding, and the main part of keeping photos after a restart, is not here yet.
 
 ## Folder layout
 
