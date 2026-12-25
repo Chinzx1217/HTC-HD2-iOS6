@@ -1,0 +1,8 @@
+{
+ "leo-phone": "005b4b1ae6791afcca31456d34e3a25348f0806b51c64fc197bb2ebc21c16b47",
+ "MobilePhone": "8b680b99a632070a296c33521d1243faf0618388b3bd79c5605f5d4bf49e36b5",
+ "daemon\\leo-wifi-dhcp": "ef442b3da8f40ed4e14df8d8e36e204c11d61741517dbd7d501cf6c3ccaf2a01",
+ "daemon-early\\leo-wifi-dhcp": "ca54b9ed4d7b980b6a6761c1336f0bf5478e1ee0298ff4ed5fb13b761a38b9fc",
+ "daemon-early\\leo-early": "1b676c3e1ae11b0c1c1551a1cb7e1ead87172c350c21c8861e7a106ab920bddf",
+ "leo-wifiloc.dylib that lets the receiver go": "d39d313a7ae14dcda4b98be0efe560a351095a1ed7f1228ca0c45f21c35c527b"
+}

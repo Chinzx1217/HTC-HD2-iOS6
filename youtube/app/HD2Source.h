@@ -36,4 +36,10 @@ typedef void (^HD2Found)(NSArray *videos, NSString *why);       // why: nil if i
 + (void)setFavorite:(BOOL)on video:(HD2Video *)video;
 + (void)clearHistory;
 + (void)watched:(HD2Video *)video;
+// Lists and stills as they were last time: shown at once, until the server has answered. iOS may throw them away.
++ (NSArray *)kept:(HD2List)list;
++ (void)keep:(NSArray *)videos list:(HD2List)list;
++ (NSData *)still:(NSString *)ident;
++ (void)keepStill:(NSData *)jpeg of:(NSString *)ident;
++ (void)tidy;                                       // not more than 400 stills, 8 KB each on the card
 @end

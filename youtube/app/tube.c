@@ -1,5 +1,7 @@
 /* tube.c: see tube.h. Own code; FFmpeg (LGPL 2.1) is used as a library. */
 #include "tube.h"
+#include "hd2vdec.h"
+#include "index.h"
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <math.h>
@@ -31,12 +33,20 @@ typedef struct {                                    /* one of the two inputs */
 	AVStream *st;
 	AVCodecContext *dec;
 	double origin;                                  /* start time of the file, taken off */
+	mp4_index *x;                                   /* not NULL: the samples come from here, F only knows the settings */
+	int track, odd;
+	int64_t n;                                      /* the next sample */
+	const uint8_t *head;                            /* what F reads then */
+	int head_bytes;
 } input;
 
 typedef struct { int64_t from; double at; int moving; } mark;
 
+volatile int tube_whole;
+
 struct tube {
 	input v, a;
+	mp4_index *x;
 	pthread_mutex_t lock;
 	pthread_cond_t wake;
 	pthread_t vt, at;
@@ -50,7 +60,7 @@ struct tube {
 	double when[SLOTS];
 	tube_shape shape, as[SLOTS];                    /* now; of each picture */
 	int bars;                                       /* rows above and below that the server has painted black, 0 = none */
-	int upright;
+	int side;
 	double pa;                                      /* of the source's pixels */
 	int v_end, v_wait, any;                         /* v_wait: the picture thread waits for bytes */
 	double wait_since, now, last_drawn;
@@ -60,6 +70,9 @@ struct tube {
 	int xw, xh, xs, coeff;                          /* tables below are for this source size */
 	short *xi;
 	uint8_t *xf, *work;
+	hd2vdec *dsp;                                   /* the picture thread's: the film is decoded by the DSP; NULL = by FFmpeg */
+	int dsp_later;                                  /* key pictures at which to ask again: the sound has not run yet in this start */
+	double dsp_from;                                /* after a change of the decoder: up to here it was shown already */
 
 	/* sound: a ring of stereo frames */
 	int16_t *pcm;
@@ -94,12 +107,20 @@ static double spent(void) {                         /* processor time of this th
 /* ---- bytes ---- */
 static int io_read(void *o, uint8_t *to, int n) {
 	input *in = o;
+	if (in->x) {
+		if (n > in->head_bytes - in->pos) n = (int)(in->head_bytes - in->pos);
+		if (n <= 0) return AVERROR_EOF;
+		memcpy(to, in->head + in->pos, n);
+		in->pos += n;
+		return n;
+	}
 	int got = in->src.read(in->src.ctx, in->pos, to, n);
 	if (got > 0) in->pos += got;
 	return got > 0 ? got : got == 0 ? AVERROR_EOF : AVERROR(EIO);
 }
 static int64_t io_seek(void *o, int64_t to, int how) {
 	input *in = o;
+	if (in->x && how & AVSEEK_SIZE) return in->head_bytes;
 	if (how & AVSEEK_SIZE) return in->src.size > 0 ? in->src.size : -1;
 	how &= ~AVSEEK_FORCE;
 	if (how == SEEK_CUR) to += in->pos;
@@ -108,16 +129,48 @@ static int64_t io_seek(void *o, int64_t to, int how) {
 	return in->pos = to;
 }
 
-static void shut(input *in) {
+static void clear(input *in) {
+	const tube_source s = in->src;
 	if (in->dec) avcodec_free_context(&in->dec);
 	if (in->f) avformat_close_input(&in->f);
 	if (in->io) { av_freep(&in->io->buffer); avio_context_free(&in->io); }
+	memset(in, 0, sizeof *in);
+	in->src = s;
+}
+
+static void shut(input *in) {
+	clear(in);
 	if (in->src.release) in->src.release(in->src.ctx);
 	memset(in, 0, sizeof *in);
 }
 
+static int next_packet(input *in, AVPacket *p) {
+	if (!in->x) return av_read_frame(in->f, p);
+	mp4_sample s;
+	const int r = index_sample(in->x, in->track, in->n, &s);
+	if (r <= 0) { in->odd |= r == -2; return r ? AVERROR(EIO) : AVERROR_EOF; }
+	const int e = av_new_packet(p, s.bytes);
+	if (e < 0) return e;
+	for (int have = 0; have < s.bytes;) {
+		const int k = in->src.read(in->src.ctx, s.at + have, p->data + have, s.bytes - have);
+		if (k <= 0) { av_packet_unref(p); return AVERROR(EIO); }
+		have += k;
+	}
+	p->pts = p->dts = s.time;
+	if (!in->track && index_reorders(in->x) && !index_order(in->x, p->data, s.bytes, in->n, &p->pts)) { in->odd = 1; av_packet_unref(p); return AVERROR(EIO); }
+	p->pos = s.at;
+	p->stream_index = in->st->index;
+	if (s.key) p->flags |= AV_PKT_FLAG_KEY;
+	in->n++;
+	return 0;
+}
+
 static const char *open_input(input *in, enum AVMediaType kind) {
 	uint8_t *buf = av_malloc(IO_BYTES);
+	if (in->x) {
+		in->track = kind == AVMEDIA_TYPE_AUDIO;
+		in->head = index_head(in->x, &in->head_bytes);
+	}
 	in->io = buf ? avio_alloc_context(buf, IO_BYTES, 0, in, io_read, NULL, io_seek) : NULL;
 	if (!in->io) { av_free(buf); return "no memory"; }
 	in->f = avformat_alloc_context();
@@ -141,17 +194,18 @@ static const char *open_input(input *in, enum AVMediaType kind) {
 	in->dec = avcodec_alloc_context3(c);
 	if (!in->dec || avcodec_parameters_to_context(in->dec, in->st->codecpar) < 0) return "no memory";
 	in->dec->thread_count = 1;
+	if (in->x && !in->track && index_reorders(in->x) && in->dec->has_b_frames < 2) in->dec->has_b_frames = 2;
 	in->dec->pkt_timebase = in->st->time_base;
 	in->dec->flags2 |= AV_CODEC_FLAG2_FAST;
 	return avcodec_open2(in->dec, c, NULL) < 0 ? "the decoder does not start" : NULL;
 }
 
-/* ---- picture: YUV 4:2:0 -> BGRA, scaled, turned for a phone that lies with its keys on the right ----
+/* ---- picture: YUV 4:2:0 -> BGRA, scaled, turned as the phone lies ----
  * The canvas is stretched 1.5 x 1.667 to the panel, so a film of 16:9 is 480 x 300 there (800 x 450 on the panel). */
-tube_shape tube_fit(int w, int h, double pa) {
+tube_shape tube_fit(int w, int h, double pa, int side) {
 	tube_shape r;
 	double a = (double)w / h * (pa > 0.1 && pa < 10 ? pa : 1), pw, ph;
-	r.turned = a >= 1;
+	r.turned = side;
 	if (r.turned) {
 		pw = 800; ph = pw / a;
 		if (ph > 480) { ph = 480; pw = ph * a; }
@@ -169,10 +223,7 @@ tube_shape tube_fit(int w, int h, double pa) {
 }
 
 static void reshape(tube *t) {                      /* locked, or before the threads run */
-	const int w = t->s.source_w, h = t->s.source_h - 2 * t->bars;
-	double a = (double)w / h * t->pa;
-	t->shape = tube_fit(w, h, t->pa);
-	if (t->upright && t->shape.turned) t->shape = (tube_shape){ TUBE_CANVAS_W, ((int)(TUBE_CANVAS_W * 0.9 / a) + 2) & ~3, 0 };     /* 1.5 / 1.667 */
+	t->shape = tube_fit(t->s.source_w, t->s.source_h - 2 * t->bars, t->pa, t->side);
 }
 
 static int tables(tube *t, int sw, int sh, int along) {
@@ -268,30 +319,32 @@ static void turn(uint8_t *to, int row, const uint32_t *from, int n, int lines) {
 }
 
 static int draw(tube *t, const AVFrame *f, tube_shape s, uint8_t *to) {
-	const int along = s.turned ? s.h : s.w, across = s.turned ? s.w : s.h, row = s.w * 4;
+	const int along = s.turned ? s.h : s.w, across = s.turned ? s.w : s.h, row = s.w * 4, pair = f->format == AV_PIX_FMT_NV21 ? 2 : 1;      /* NV21: V U V U ... in data[1] */
 	const short *k = COEFF[f->colorspace == AVCOL_SPC_BT709 || (f->colorspace == AVCOL_SPC_UNSPECIFIED && f->height >= 720)];
 	if (f->width < 2 || f->height < 2 || !tables(t, f->width, f->height, along)) return 0;
 	uint8_t *mix = t->work, *ly = mix + f->width + 64, *lu = ly + along + 16, *lv = lu + along + 16;
 	uint32_t *strip = (uint32_t *)(void *)(((uintptr_t)(lv + along + 16) + 31) & ~(uintptr_t)31);
 	for (int y = 0, k0 = 0; y < across; y++) {
-		int at = (int)((((2 * (int64_t)y + 1) * f->height * 128) / across) - 128);
+		int at = (int)((((2 * (int64_t)(s.turned < 0 ? across - 1 - y : y) + 1) * f->height * 128) / across) - 128);
 		if (at < 0) at = 0;
 		int i = at >> 8, w = at & 255;
 		if (i >= f->height - 1) { i = f->height - 2; w = 255; }
 		const uint8_t *a = f->data[0] + i * f->linesize[0];
 		int c = (at + 128) >> 9;
 		if (c >= (f->height + 1) / 2) c = (f->height + 1) / 2 - 1;
-		const uint8_t *u = f->data[1] + c * f->linesize[1], *v = f->data[2] + c * f->linesize[2];
+		const uint8_t *u = f->data[1] + c * f->linesize[1], *v = pair == 2 ? u++ : f->data[2] + c * f->linesize[2];
 		mix_rows(mix, a, a + f->linesize[0], w, f->width);
 		const short *xi = t->xi;
 		const uint8_t *xf = t->xf;
 		if (along == f->width) memcpy(ly, mix, along);
 		else for (int x = 0; x < along; x++) { int p = mix[xi[x]], q = mix[xi[x] + 1]; ly[x] = (uint8_t)(p + (((q - p) * xf[x] + 128) >> 8)); }
-		for (int x = 0; x < along; x += 2) { int g = (xi[x] + (xf[x] >> 7)) >> 1; lu[x >> 1] = u[g]; lv[x >> 1] = v[g]; }
+		for (int x = 0; x < along; x += 2) { int g = (xi[x] + (xf[x] >> 7)) >> 1; lu[x >> 1] = u[g * pair]; lv[x >> 1] = v[g * pair]; }
 		if (!s.turned) { colour(to + y * row, ly, lu, lv, along, k); continue; }
 		colour((uint8_t *)(strip + k0 * along), ly, lu, lv, along, k);
 		if (++k0 == LINES || y == across - 1) {     /* lines y-k0+1 .. y go to the columns from the right */
-			turn(to + (across - 1 - y) * 4, row, strip, along, k0);
+			uint8_t *d = to + (across - 1 - y) * 4;
+			if (s.turned > 0) turn(d, row, strip, along, k0);
+			else turn(d + (along - 1) * row, -row, strip, along, k0);           /* the other way round: from the last line and from below */
 			k0 = 0;
 		}
 	}
@@ -306,7 +359,8 @@ static int follow(tube *t, input *in, int *mine) {  /* 1 = a seek was done */
 	pthread_mutex_unlock(&t->lock);
 	if (want == *mine) return 0;
 	int64_t ts = (int64_t)((to + in->origin) / av_q2d(in->st->time_base));
-	if (av_seek_frame(in->f, in->st->index, ts, AVSEEK_FLAG_BACKWARD) < 0) av_seek_frame(in->f, in->st->index, ts, AVSEEK_FLAG_ANY);
+	if (in->x) in->n = index_find(in->x, in->track, ts);
+	else if (av_seek_frame(in->f, in->st->index, ts, AVSEEK_FLAG_BACKWARD) < 0) av_seek_frame(in->f, in->st->index, ts, AVSEEK_FLAG_ANY);
 	avcodec_flush_buffers(in->dec);
 	*mine = want;
 	return 1;
@@ -343,7 +397,7 @@ static void picture(tube *t, AVFrame *f, int mine) {
 	double at = pts == AV_NOPTS_VALUE ? t->last_drawn + 0.04 : pts * av_q2d(t->v.st->time_base) - t->v.origin;
 	pthread_mutex_lock(&t->lock);
 	t->s.decoded++;
-	if (mine != t->serial || at < t->target - 0.02) { pthread_mutex_unlock(&t->lock); return; }        /* on the way from the key picture */
+	if (mine != t->serial || at < t->target - 0.02 || at < t->dsp_from) { pthread_mutex_unlock(&t->lock); return; }        /* on the way from the key picture */
 	double behind = t->any ? t->now - at : 0;       /* before the first one is shown nothing can be late */
 	t->s.behind = behind;
 	int level = t->s.level;
@@ -353,7 +407,7 @@ static void picture(tube *t, AVFrame *f, int mine) {
 	else if (behind > 0.08) level = level > 1 ? level : 1;
 	else if (behind < 0 && level == 4) level = 2;
 	else if (t->s.queue >= SLOTS / 2 && level) level--;                         /* ahead again: a step back towards the full picture */
-	if (level != t->s.level) set_level(t, t->v.dec, level);
+	if (level != t->s.level && !t->dsp) set_level(t, t->v.dec, level);
 	if (behind > 0.12 && at - t->last_drawn < 0.25 && at > t->last_drawn) { t->s.late++; pthread_mutex_unlock(&t->lock); return; }
 	int slot;
 	while ((slot = free_slot(t)) < 0 && !t->quit && mine == t->serial) pthread_cond_wait(&t->wake, &t->lock);
@@ -363,7 +417,7 @@ static void picture(tube *t, AVFrame *f, int mine) {
 	pthread_mutex_unlock(&t->lock);
 	double b = spent();
 	int good = t->mem[slot] && f->format == AV_PIX_FMT_YUV420P + 0;
-	if (!good && t->mem[slot] && f->format == AV_PIX_FMT_YUVJ420P) good = 1;
+	if (!good && t->mem[slot] && (f->format == AV_PIX_FMT_YUVJ420P || f->format == AV_PIX_FMT_NV21)) good = 1;
 	AVFrame view = *f;                              /* only to look through: f keeps the picture */
 	if (good) without_bars(t, &view);
 	pthread_mutex_lock(&t->lock);
@@ -379,11 +433,89 @@ static void picture(tube *t, AVFrame *f, int mine) {
 	pthread_mutex_unlock(&t->lock);
 }
 
+/* ---- the DSP in front of FFmpeg ----
+ * Only the picture thread uses it. Any trouble: this film goes on with FFmpeg from the last key picture; the next film asks the DSP again. */
+static int dsp_open(tube *t) {
+	const AVCodecParameters *c = t->v.st->codecpar;
+	int why = HD2_NO;
+	if (c->codec_id != AV_CODEC_ID_H264 || t->dsp) return 0;
+	t->dsp = hd2vdec_open(c->extradata, c->extradata_size, &why);
+	if (t->dsp) t->dsp_later = 0;
+	else if (why != HD2_LATER) t->dsp_later = 0;
+	pthread_mutex_lock(&t->lock);
+	t->s.dsp = t->dsp ? 1 : t->s.dsp;
+	if (t->dsp) t->s.level = 0;
+	pthread_mutex_unlock(&t->lock);
+	return t->dsp != NULL;
+}
+static void dsp_leave(tube *t, int mine) {
+	double from = t->last_drawn;
+	pthread_mutex_lock(&t->lock);
+	t->s.dsp = -1;
+	t->s.dsp_error = hd2vdec_error(t->dsp);
+	t->dsp_from = mine == t->serial && from > t->target ? from + 0.001 : 0;
+	if (from < t->target) from = t->target;
+	pthread_mutex_unlock(&t->lock);
+	hd2vdec_close(t->dsp);
+	t->dsp = NULL;
+	int64_t ts = (int64_t)((from + t->v.origin) / av_q2d(t->v.st->time_base));
+	if (t->v.x) t->v.n = index_find(t->v.x, t->v.track, ts);
+	else if (av_seek_frame(t->v.f, t->v.st->index, ts, AVSEEK_FLAG_BACKWARD) < 0) av_seek_frame(t->v.f, t->v.st->index, ts, AVSEEK_FLAG_ANY);
+	avcodec_flush_buffers(t->v.dec);
+}
+/* Takes what is ready. MS: how long to wait for the first. 1 = the end came, -1 = failed. */
+static int dsp_take(tube *t, AVFrame *f, int mine, int ms, double *out) {
+	hd2vdec_picture p;
+	int k;
+	while ((k = hd2vdec_next(t->dsp, ms, &p)) == HD2_PICTURE) {
+		double d = spent();
+		av_frame_unref(f);
+		f->format = AV_PIX_FMT_NV21;
+		f->width = p.width; f->height = p.height;
+		f->data[0] = (uint8_t *)(uintptr_t)p.y; f->data[1] = (uint8_t *)(uintptr_t)p.vu;    /* only read */
+		f->linesize[0] = f->linesize[1] = p.row;
+		f->colorspace = p.matrix;                       /* as FFmpeg does it: the container often does not say it */
+		f->best_effort_timestamp = av_rescale_q(p.at, (AVRational){ 1, 1000000 }, t->v.st->time_base);
+		picture(t, f, mine);
+		av_frame_unref(f);
+		hd2vdec_give(t->dsp, p.index);
+		*out += spent() - d;
+		ms = 0;
+	}
+	return k == HD2_END ? 1 : k == HD2_FAILED ? -1 : 0;
+}
+/* One piece of the film, NULL = there is no more. 0 = failed. */
+static int dsp_work(tube *t, const AVPacket *p, AVFrame *f, int mine, double *out) {
+	const AVRational us = { 1, 1000000 };
+	int stop = 0, r;
+	if (!p) {
+		if (hd2vdec_finish(t->dsp)) return 0;
+		for (;;) {
+			if ((r = dsp_take(t, f, mine, 50, out)) != 0) return r > 0;
+			pthread_mutex_lock(&t->lock);
+			stop = t->quit || mine != t->serial;
+			pthread_mutex_unlock(&t->lock);
+			if (stop) return 1;
+		}
+	}
+	const int64_t at = p->pts != AV_NOPTS_VALUE ? p->pts : p->dts;
+	while (!(r = hd2vdec_send(t->dsp, p->data, p->size, (p->flags & AV_PKT_FLAG_KEY) != 0, av_rescale_q(at, t->v.st->time_base, us)))) {
+		if (dsp_take(t, f, mine, 20, out) < 0) return 0;
+		pthread_mutex_lock(&t->lock);
+		stop = t->quit || mine != t->serial;
+		pthread_mutex_unlock(&t->lock);
+		if (stop) return 1;
+	}
+	return r > 0 && dsp_take(t, f, mine, 0, out) >= 0;
+}
+
 static void *picture_thread(void *o) {
 	tube *t = o;
 	AVPacket *p = av_packet_alloc();
 	AVFrame *f = av_frame_alloc();
-	int mine = 0, end = 0, bad = 0;
+	int mine = 0, end = 0, bad = 0, fresh = 0;             /* fresh: the DSP needs a key picture first */
+	t->dsp_later = 5;
+	if (p && f) fresh = dsp_open(t);
 	while (p && f) {
 		pthread_mutex_lock(&t->lock);
 		while (!t->quit && end && mine == t->serial) pthread_cond_wait(&t->wake, &t->lock);
@@ -392,8 +524,12 @@ static void *picture_thread(void *o) {
 		t->wait_since = wall();
 		pthread_mutex_unlock(&t->lock);
 		if (quit) break;
-		if (follow(t, &t->v, &mine)) { end = bad = 0; pthread_mutex_lock(&t->lock); t->v_end = 0; set_level(t, t->v.dec, 0); pthread_mutex_unlock(&t->lock); }
-		int e = av_read_frame(t->v.f, p);
+		if (follow(t, &t->v, &mine)) {
+			end = bad = 0;
+			pthread_mutex_lock(&t->lock); t->v_end = 0; t->dsp_from = 0; set_level(t, t->v.dec, 0); pthread_mutex_unlock(&t->lock);
+			if (t->dsp) { if (hd2vdec_flush(t->dsp)) dsp_leave(t, mine); else fresh = 1; }
+		}
+		int e = next_packet(&t->v, p);
 		pthread_mutex_lock(&t->lock);
 		t->v_wait = 0;
 		pthread_mutex_unlock(&t->lock);
@@ -401,6 +537,28 @@ static void *picture_thread(void *o) {
 		if (e < 0 && e != AVERROR_EOF && ++bad < 3) continue;
 		if (e < 0 && e != AVERROR_EOF) t->s.picture_error = 2;
 		double b = spent(), out = 0;
+		if (!t->dsp && t->dsp_later > 0 && e >= 0 && p->flags & AV_PKT_FLAG_KEY && t->any) {
+			t->dsp_later--;
+			if (dsp_open(t)) {                      /* the pictures FFmpeg still has belong before this one */
+				fresh = 1;
+				avcodec_send_packet(t->v.dec, NULL);
+				while (!avcodec_receive_frame(t->v.dec, f)) { picture(t, f, mine); av_frame_unref(f); }
+				avcodec_flush_buffers(t->v.dec);
+			}
+		}
+		if (t->dsp) {
+			int good = 1;
+			if (e >= 0 && fresh && !(p->flags & AV_PKT_FLAG_KEY)) { av_packet_unref(p); continue; }
+			fresh = 0;
+			good = dsp_work(t, e < 0 ? NULL : p, f, mine, &out);
+			if (e >= 0) av_packet_unref(p);
+			pthread_mutex_lock(&t->lock);
+			t->decode_sum += spent() - b - out; t->timed++;
+			if (good && e < 0 && mine == t->serial) { end = 1; t->v_end = 1; }
+			pthread_mutex_unlock(&t->lock);
+			if (!good) dsp_leave(t, mine);
+			continue;
+		}
 		int n = 0, r = avcodec_send_packet(t->v.dec, e < 0 ? NULL : p);
 		if (e >= 0) av_packet_unref(p);
 		if (r < 0 && r != AVERROR_EOF && ++bad > 200) { t->s.picture_error = 3; e = AVERROR_EOF; }
@@ -417,6 +575,8 @@ static void *picture_thread(void *o) {
 		if (e < 0 && mine == t->serial) { end = 1; t->v_end = 1; }
 		pthread_mutex_unlock(&t->lock);
 	}
+	hd2vdec_close(t->dsp);
+	t->dsp = NULL;
 	av_packet_free(&p);
 	av_frame_free(&f);
 	return NULL;
@@ -480,7 +640,7 @@ static void *sound_thread(void *o) {
 		pthread_mutex_unlock(&t->lock);
 		if (quit) break;
 		if (follow(t, &t->a, &mine)) { end = bad = 0; pthread_mutex_lock(&t->lock); t->a_end = 0; pthread_mutex_unlock(&t->lock); }
-		int e = av_read_frame(t->a.f, p);
+		int e = next_packet(&t->a, p);
 		if (e >= 0 && p->stream_index != t->a.st->index) { av_packet_unref(p); continue; }
 		if (e < 0 && e != AVERROR_EOF && ++bad < 3) continue;
 		if (e < 0 && e != AVERROR_EOF) t->s.sound_error = 2;
@@ -606,7 +766,7 @@ int tube_take(tube *t, double now, tube_picture *p) {
 		t->any = 1;
 		t->refs++;
 		t->s.shown++;
-		*p = (tube_picture){ t->mem[best], t->as[best].w, t->as[best].h, t->as[best].w * 4, t->when[best], best };
+		*p = (tube_picture){ t->mem[best], t->as[best].w, t->as[best].h, t->as[best].w * 4, t->as[best].turned, t->when[best], best };
 		pthread_cond_broadcast(&t->wake);
 	}
 	pthread_mutex_unlock(&t->lock);
@@ -631,9 +791,9 @@ void tube_give(tube *t, int slot) {
 	unref(t);
 }
 
-void tube_upright(tube *t, int on) {
+void tube_turn(tube *t, int side) {
 	pthread_mutex_lock(&t->lock);
-	t->upright = on;
+	t->side = side;
 	reshape(t);
 	pthread_mutex_unlock(&t->lock);
 }
@@ -685,6 +845,8 @@ void tube_look(tube *t, tube_stats *s) {
 	*s = t->s;
 	s->decode_ms = t->timed ? 1000 * t->decode_sum / t->timed : 0;
 	s->draw_ms = t->drawn ? 1000 * t->draw_sum / t->drawn : 0;
+	s->part = t->x != NULL;
+	s->odd = t->v.odd | t->a.odd;
 	pthread_mutex_unlock(&t->lock);
 }
 
@@ -697,18 +859,29 @@ static int start(pthread_t *th, void *(*f)(void *), tube *t) {
 	return !r;
 }
 
-tube *tube_open(tube_source pic, tube_source snd, double from, const char **why) {
+tube *tube_open(tube_source pic, tube_source snd, double from, int side, const char **why) {
 	tube *t = calloc(1, sizeof *t);
-	const char *bad = "no memory";
+	const char *bad = "no memory", *quiet = NULL;
 	if (why) *why = NULL;
 	if (t) {
 		pthread_mutex_init(&t->lock, NULL);
 		pthread_cond_init(&t->wake, NULL);
 		t->refs = 1;
+		t->side = side;
 		t->v.src = pic;
 		t->a.src = snd;
-		bad = open_input(&t->v, AVMEDIA_TYPE_VIDEO);
+		if (!tube_whole && pic.part && snd.part) t->x = index_open(pic.part, pic.ctx, snd.ctx, pic.size);
+		for (;;) {                                   /* with the small head, and if that does not do, as a whole */
+			t->v.x = t->a.x = t->x;
+			bad = open_input(&t->v, AVMEDIA_TYPE_VIDEO);
+			quiet = bad || !snd.read ? NULL : open_input(&t->a, AVMEDIA_TYPE_AUDIO);
+			if (!t->x || (!bad && !quiet)) break;
+			clear(&t->v); clear(&t->a);
+			index_close(t->x);
+			t->x = NULL;
+		}
 	}
+	tube_whole = 0;
 	if (!bad) {
 		AVCodecParameters *c = t->v.st->codecpar;
 		AVRational r = c->sample_aspect_ratio;
@@ -719,8 +892,7 @@ tube *tube_open(tube_source pic, tube_source snd, double from, const char **why)
 		t->s.turned = t->shape.turned;
 		t->rate = 44100;
 		if (snd.read) {
-			const char *q = open_input(&t->a, AVMEDIA_TYPE_AUDIO);
-			if (q) t->s.sound_error = 1;            /* a film without (usable) sound still plays */
+			if (quiet) t->s.sound_error = 1;            /* a film without (usable) sound still plays */
 			else { t->a_on = 1; t->rate = t->a.dec->sample_rate; }
 		}
 		if (t->rate < 8000 || t->rate > 48000) { t->a_on = 0; t->s.sound_error = 4; t->rate = 44100; }
@@ -753,6 +925,7 @@ void tube_close(tube *t) {
 	if (t->a_on) pthread_join(t->at, NULL);
 	shut(&t->v);
 	shut(&t->a);
+	index_close(t->x);
 	pthread_mutex_lock(&t->lock);
 	unref(t);
 }

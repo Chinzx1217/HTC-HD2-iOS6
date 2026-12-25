@@ -1,6 +1,6 @@
 """build_app.py          the YouTube app for the HD2 -> youtube/out/next/YouTube.app (armv7, iOS 6). Nothing is put on a card. --check: all of it but the app itself is not written.
 Sources: our own files in app\\, FFmpeg 7.1.6 (LGPL 2.1) from out\\ffmpeg-ios.
-Your own icon and pictures belong in art\\, see SUPPLY-FILES.md. Every import and selector is looked up in the phone's own iOS 6 cache."""
+As our other app builder: every import and selector is looked up in the phone's own iOS 6 cache."""
 import ctypes
 import json
 import plistlib
@@ -12,9 +12,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 FF = HERE / 'out/ffmpeg-ios'
-k = ctypes.windll.kernel32                                      # idle priority
+k = ctypes.windll.kernel32                                      # below normal
 k.GetCurrentProcess.restype = ctypes.c_void_p
-k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x40)
+k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x4000)
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent / 'wifi-panel' / 'tools'))
 import build as wb  # noqa: E402
@@ -53,7 +53,9 @@ def main():
         objects.append(obj)
         if obj.exists() and obj.stat().st_mtime > max(q.stat().st_mtime for q in [p] + list(src.glob('*.h'))):
             continue
-        more = ['-Os', '-fobjc-arc', '-fobjc-exceptions', '-fblocks'] if p.suffix == '.m' else ['-O2', '-mcpu=cortex-a8', '-mfpu=neon']
+        more = ['-Oz', '-fobjc-arc', '-fobjc-exceptions', '-fblocks'] if p.suffix == '.m' else ['-Oz' if p.name in ('net.c', 'index.c', 'hd2vdec.c') else '-O2', '-mcpu=cortex-a8', '-mfpu=neon']
+        if p.suffix == '.m' or p.name in ('index.c', 'net.c', 'hd2vdec.c'):       # the card has no room for more: the lists are not in a hurry
+            more.append('-mthumb')
         wb.run(common + more + ['-c', p, '-o', obj], log)
     archives = [FF / 'lib' / ('lib%s.a' % n) for n in ('avformat', 'avcodec', 'avutil')]
     # everything into one object first: the imports are those of what is really used
@@ -70,7 +72,7 @@ def main():
     per_lib.setdefault(wb.LIBS[0], set()).add('dyld_stub_binder')
     libs = [wb.make_stub(stubs, lib, per_lib[lib], log) for lib in wb.LIBS if lib in per_lib]
     unsigned = out / 'main.unsigned'
-    wb.run([wb.LD, '-arch', 'armv7', '-ios_version_min', '6.0', '-pie', '-no_encryption', '-dead_strip', '-x', '-e', '_main', '-headerpad', '0x200', '-o', unsigned]
+    wb.run([wb.LD, '-arch', 'armv7', '-ios_version_min', '6.0', '-pie', '-no_encryption', '-dead_strip', '-x', '-exported_symbol', '__mh_execute_header', '-e', '_main', '-headerpad', '0x200', '-o', unsigned]
            + objects + archives + libs, log)
     raw = bytearray(unsigned.read_bytes())
     assert struct.unpack_from('<I', raw, 12)[0] == 2

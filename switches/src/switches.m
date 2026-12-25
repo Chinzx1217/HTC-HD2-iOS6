@@ -1,10 +1,13 @@
 /* leo-switches: quick switches beside the app switcher (Home pressed twice).
  *
  * Pages, going from the icons in the direction of Apple's music page:
- *   1  Wi-Fi, Bluetooth, GPS (Location Services), Brightness, Volume. The last two turn the row into a slider;
- *      a swipe beside the knob brings the buttons back
- *   2  a slider for the brightness
- *   3  Apple's music page, then Apple's volume and AirPlay page, both untouched
+ *   1  Wi-Fi, Bluetooth, GPS (Location Services), Brightness, Volume. A long press on the first three opens their page in
+ *      Settings; the last two turn the row into Apple's own slider, a swipe beside the knob brings the buttons back
+ *   2  Apple's music page, then Apple's volume and AirPlay page, both untouched
+ *   3  the brightness, laid out like Apple's volume page
+ *
+ * The look is Apple's: SBAppSwitcherSlider for the sliders, the plate of the rotation button for the buttons, SpringBoard's own
+ * sun and speaker, all read on the phone; only the other three signs are drawn here.
  *
  * Every switch goes the way Settings goes: BluetoothManager, CLLocationManager, our Wi-Fi driver's own commands,
  * SBBrightnessController, AVSystemController. What is shown is asked from the system once a second while page 1 is on
@@ -37,6 +40,10 @@ static struct { char kind; const char *cls, *sel, *types; } const need[] = {
     { '-', "SBUIController", "handleVolumeEvent:", "v12@0:4^{__GSEvent=}8" },
     { '-', "SBAppSwitcherController", "nowPlayingControlsVisible", "c8@0:4" },
     /* only called */
+    { '-', "SBAppSwitcherSlider", "initWithFrame:", "@24@0:4{CGRect={CGPoint=ff}{CGSize=ff}}8" },
+    { '+', "SBUIController", "sharedInstance", "@8@0:4" },
+    { '-', "SBUIController", "dismissSwitcherAnimated:", "v12@0:4c8" },
+    { '-', "SpringBoard", "applicationOpenURL:publicURLsOnly:", "v16@0:4@8c12" },
     { '+', "SBBrightnessController", "sharedBrightnessController", "@8@0:4" },
     { '-', "SBBrightnessController", "setBrightnessLevel:", "v12@0:4f8" },
     { '+', "SBMediaController", "sharedInstance", "@8@0:4" },
@@ -67,6 +74,8 @@ static IMP apple[REPLACED];
 + (id)sharedBrightnessController;
 - (void)setBrightnessLevel:(float)level;
 + (id)sharedInstance;
+- (void)dismissSwitcherAnimated:(BOOL)animated;
+- (void)applicationOpenURL:(NSURL *)url publicURLsOnly:(BOOL)only;
 - (int)isPlaying;
 - (void)setSuppressHUD:(BOOL)yes;
 + (id)sharedVolumeControl;
@@ -94,7 +103,8 @@ extern io_port IOServiceGetMatchingService(io_port master, CFDictionaryRef match
 extern CFTypeRef IORegistryEntryCreateCFProperty(io_port entry, CFStringRef key, CFAllocatorRef allocator, unsigned options);
 extern int IORegistryEntrySetCFProperties(io_port entry, CFTypeRef properties);
 
-#define OURS 2                          /* pages before Apple's */
+#define PAGES (1 + APPLES + 1)          /* the buttons, Apple's, the brightness */
+#define LAST (PAGES - 1)
 #define APPLES 2                        /* pages Apple has on an iPhone */
 #define MEDIA @"Audio/Video"
 #define IDLE @"Ringtone"                /* what the volume keys change while nothing sounds */
@@ -116,155 +126,116 @@ static void find_language(void)
 static CGRect rect(struct leo_rect r) { return CGRectMake(r.x, r.y, r.w, r.h); }
 
 /* ---- pictures, each painted once */
-enum { P_BUTTON, P_SIGN = P_BUTTON + BUTTONS * PLATES, P_TRACK = P_SIGN + BUTTONS * 2, P_KNOB = P_TRACK + 2, PICTURES };
+static UIImage *apples(int which) { return [UIImage imageNamed:which == BRIGHTNESS ? @"brightness" : which == VOLUME ? @"speaker" : @"RotationUnlockButton"]; }
 
-static UIImage *picture(int kind, int which, int how)
+static CGContextRef paper(float w, float h)
 {
-    static UIImage *made[PICTURES];
-    int i = kind == P_BUTTON ? which * PLATES + how : kind == P_SIGN ? P_SIGN + which * 2 + how : kind == P_TRACK ? P_TRACK + how : P_KNOB;
-    CGSize size = kind == P_BUTTON ? CGSizeMake(PLATE, PLATE) : kind == P_SIGN ? CGSizeMake(SMALL, SMALL) : kind == P_TRACK ? CGSizeMake(TRACK_W, TRACK) : CGSizeMake(KNOB, KNOB);
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(w, h), NO, 0);
+    return UIGraphicsGetCurrentContext();
+}
+
+static UIImage *painted(void)
+{
+    UIImage *p = UIGraphicsGetImageFromCurrentImageContext();
+
+    UIGraphicsEndImageContext();
+    return p;
+}
+
+/* Apple's rotation button without its arrow; nil if it is not the one we know */
+static UIImage *empty_plate(void)
+{
+    CGImageRef from = apples(-1).CGImage, made = 0;
+    CGColorSpaceRef rgb;
+    CGContextRef c;
+    UIImage *p = nil;
+
+    if (!from || CGImageGetWidth(from) != PLATE_W || CGImageGetHeight(from) != PLATE_H)
+        return nil;
+    rgb = CGColorSpaceCreateDeviceRGB();
+    c = rgb ? CGBitmapContextCreate(0, PLATE_W, PLATE_H, 8, 0, rgb, kCGImageAlphaPremultipliedLast) : 0;
+    if (c && CGBitmapContextGetData(c)) {
+        CGContextDrawImage(c, CGRectMake(0, 0, PLATE_W, PLATE_H), from);
+        leo_empty_plate(CGBitmapContextGetData(c), CGBitmapContextGetBytesPerRow(c));
+        made = CGBitmapContextCreateImage(c);
+    }
+    if (made)
+        p = [UIImage imageWithCGImage:made];
+    CGImageRelease(made);
+    CGContextRelease(c);
+    CGColorSpaceRelease(rgb);
+    return p;
+}
+
+static UIImage *button_picture(int which, int how)
+{
+    static UIImage *made[BUTTONS][SIGNS], *plate;
     CGContextRef c;
     UIImage *p;
 
-    if (made[i])
-        return made[i];
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0);
-    c = UIGraphicsGetCurrentContext();
-    if (c) {
-        if (kind == P_BUTTON)
-            leo_draw_button(c, which, how);
-        else if (kind == P_SIGN)
-            leo_draw_sign(c, which, how);
-        else if (kind == P_TRACK)
-            leo_draw_track(c, how);
+    if (made[which][how])
+        return made[which][how];
+    if (!plate)
+        plate = [empty_plate() retain];
+    if ((c = paper(PLATE_W, PLATE_H))) {
+        if (plate)
+            [plate drawInRect:CGRectMake(0, 0, PLATE_W, PLATE_H)];
         else
-            leo_draw_knob(c);
+            leo_draw_plate(c);
+        if (how != SIGN_NONE) {
+            leo_metal_begin(c);
+            p = which >= BRIGHTNESS ? apples(which) : nil;
+            if (p) {
+                float w = SIGN, h = SIGN * p.size.height / p.size.width;
+                [p drawInRect:CGRectMake(MIDDLE_X - w / 2, MIDDLE_Y - h / 2, w, h)];
+            } else
+                leo_draw_sign(c, which, MIDDLE_X, MIDDLE_Y, SIGN);
+            leo_metal_end(c, how == SIGN_BLUE);
+        }
     }
-    p = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    if (kind == P_TRACK)
-        p = [p resizableImageWithCapInsets:UIEdgeInsetsMake(0, TRACK / 2, 0, TRACK / 2)];
-    return made[i] = [p retain];
+    return made[which][how] = [painted() retain];
 }
 
-static UILabel *caption(int t)
+/* the sign below a slider: Apple's for the volume, a sun of the same size for the brightness */
+static UIImage *slider_sign(int kind)
 {
-    UILabel *l = [[[UILabel alloc] initWithFrame:CGRectZero] autorelease];
+    static UIImage *sun;
+    CGContextRef c;
 
-    l.backgroundColor = [UIColor clearColor];
-    l.textColor = [UIColor whiteColor];
-    l.shadowColor = [UIColor colorWithWhite:0 alpha:.75f];
-    l.shadowOffset = CGSizeMake(0, -1);
-    l.font = [UIFont boldSystemFontOfSize:11];
-    l.textAlignment = NSTextAlignmentCenter;
-    l.adjustsFontSizeToFitWidth = YES;
-    l.text = text(t);
-    l.isAccessibilityElement = NO;
-    return l;
-}
-
-/* ---- the slider: thick, without steps, moved only by its knob */
-@interface LeoTraySlider : UIControl {
-    UIImageView *_back, *_fill, *_knob;
-    float _leoValue, _leoGrab;
-}
-- (float)leoValue;
-- (void)leoSet:(float)value;
-@end
-
-@implementation LeoTraySlider
-- (id)initWithFrame:(CGRect)frame
-{
-    if ((self = [super initWithFrame:frame])) {
-        _back = [[UIImageView alloc] initWithImage:picture(P_TRACK, 0, 0)];
-        _fill = [[UIImageView alloc] initWithImage:picture(P_TRACK, 0, 1)];
-        _knob = [[UIImageView alloc] initWithImage:picture(P_KNOB, 0, 0)];
-        [self addSubview:_back];
-        [self addSubview:_fill];
-        [self addSubview:_knob];
-        self.isAccessibilityElement = YES;
-        self.accessibilityTraits = UIAccessibilityTraitAdjustable;
+    if (kind == VOLUME)
+        return [UIImage imageNamed:@"SwitcherVolumeIcon"];
+    if (!sun) {
+        if ((c = paper(19, 20))) {
+            UIImage *p = apples(BRIGHTNESS);
+            CGContextSetShadowWithColor(c, CGSizeMake(0, 1), 0, [UIColor blackColor].CGColor);
+            if (p)
+                [p drawInRect:CGRectMake(0, 0, 19, 19)];
+            else
+                leo_draw_sign(c, BRIGHTNESS, 9.5f, 9.5f, 19);
+        }
+        sun = [painted() retain];
     }
-    return self;
+    return sun;
 }
 
-- (void)dealloc
+/* a name as SpringBoard writes it under the icons */
+static UIImage *name_picture(NSString *name, float width)
 {
-    [_back release];
-    [_fill release];
-    [_knob release];
-    [super dealloc];
-}
+    CGContextRef c = paper(width, LABEL_H);
 
-- (float)leoValue { return _leoValue; }
-
-/* the knob's middle runs from one round end to the other */
-- (float)leoMiddle { return TRACK / 2 + _leoValue * (self.bounds.size.width - TRACK); }
-
-- (void)layoutSubviews
-{
-    CGSize s = self.bounds.size;
-    float x = [self leoMiddle];
-
-    _back.frame = CGRectMake(0, 0, s.width, TRACK);
-    _fill.frame = CGRectMake(0, 0, x + TRACK / 2 < TRACK_W ? TRACK_W : x + TRACK / 2, TRACK);
-    _knob.bounds = CGRectMake(0, 0, KNOB, KNOB);
-    _knob.center = CGPointMake(x, TRACK / 2);
-}
-
-- (void)leoSet:(float)value
-{
-    value = value >= 0 ? value > 1 ? 1 : value : 0;     /* also for a value that is no number */
-    if (value != _leoValue) {
-        _leoValue = value;
-        [self setNeedsLayout];
+    if (c) {
+        CGContextSetShadowWithColor(c, CGSizeMake(0, 2), 1.5f, [UIColor colorWithWhite:0 alpha:.75f].CGColor);
+        [[UIColor whiteColor] set];
+        [name drawInRect:CGRectMake(1, 0, width - 2, LABEL_H) withFont:[UIFont boldSystemFontOfSize:11] lineBreakMode:NSLineBreakByTruncatingTail alignment:NSTextAlignmentCenter];
     }
+    return painted();
 }
 
-- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event
-{
-    float x = [self leoMiddle];
-
-    (void)event;
-    return self.enabled && p.x > x - 34 && p.x < x + 34 && p.y > -26 && p.y < TRACK + 26;
-}
-
-- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event
-{
-    (void)event;
-    _leoGrab = [touch locationInView:self].x - [self leoMiddle];
-    return YES;
-}
-
-- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event
-{
-    float room = self.bounds.size.width - TRACK, old = _leoValue;
-
-    (void)event;
-    if (room > 0)
-        [self leoSet:([touch locationInView:self].x - _leoGrab - TRACK / 2) / room];
-    if (_leoValue != old)
-        [self sendActionsForControlEvents:UIControlEventValueChanged];
-    return YES;
-}
-
-- (NSString *)accessibilityValue { return [NSString stringWithFormat:@"%d%%", (int)(_leoValue * 100 + .5f)]; }
-- (void)leoStep:(float)by
-{
-    [self leoSet:_leoValue + by];
-    [self sendActionsForControlEvents:UIControlEventValueChanged];
-    [self sendActionsForControlEvents:UIControlEventTouchCancel];
-}
-- (void)accessibilityIncrement { [self leoStep:.1f]; }
-- (void)accessibilityDecrement { [self leoStep:-.1f]; }
-@end
-
-/* ---- a slider with its signs and its name, joined to the system */
+/* ---- Apple's slider with its sign below, joined to the system */
 @interface LeoTrayRow : UIView {
     int _leoKind;
-    LeoTraySlider *_slider;
-    UIImageView *_low, *_high;
-    UILabel *_name;
+    UISlider *_slider;                  /* SBAppSwitcherSlider */
+    UIImageView *_sign;
     BOOL _leoRuns;
     CFTypeRef _leoHold;                 /* the brightness transaction, while the finger is on the knob */
     NSString *_leoCategory;             /* what the volume slider changes */
@@ -282,16 +253,12 @@ static UILabel *caption(int t)
 {
     if ((self = [super initWithFrame:CGRectMake(0, 0, 320, 96)])) {
         _leoKind = kind;
-        _low = [[UIImageView alloc] initWithImage:picture(P_SIGN, kind, 0)];
-        _high = [[UIImageView alloc] initWithImage:picture(P_SIGN, kind, 1)];
-        _slider = [[LeoTraySlider alloc] initWithFrame:CGRectZero];
+        _sign = [[UIImageView alloc] initWithImage:slider_sign(kind)];
+        _slider = [[objc_getClass("SBAppSwitcherSlider") alloc] initWithFrame:CGRectZero];
         _slider.accessibilityLabel = text(kind == VOLUME ? T_VOLUME : T_BRIGHTNESS);
         [_slider addTarget:self action:@selector(leoMoved) forControlEvents:UIControlEventValueChanged];
         [_slider addTarget:self action:@selector(leoLeft) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-        _name = [caption(kind == VOLUME ? T_VOLUME : T_BRIGHTNESS) retain];
-        [self addSubview:_low];
-        [self addSubview:_high];
-        [self addSubview:_name];
+        [self addSubview:_sign];
         [self addSubview:_slider];
     }
     return self;
@@ -300,32 +267,30 @@ static UILabel *caption(int t)
 - (void)dealloc
 {
     [self leoStop];
-    [_low release];
-    [_high release];
+    [_sign release];
     [_slider release];
-    [_name release];
     [super dealloc];
 }
 
 - (void)layoutSubviews
 {
-    struct leo_slider_places p;
-    CGSize s = self.bounds.size;
+    struct leo_rect slider, sign;
+    CGSize s = self.bounds.size, i = _sign.image.size;
 
-    leo_place_slider(s.width, s.height, &p);
-    _low.frame = rect(p.low);
-    _high.frame = rect(p.high);
-    _name.frame = rect(p.text);
-    _slider.frame = rect(p.track);
-    [_slider setNeedsLayout];
+    leo_place_slider(s.width, s.height, _slider.bounds.size.height, i.width, i.height, &slider, &sign);
+    _slider.frame = rect(slider);
+    _sign.frame = rect(sign);
 }
 
-/* the knob is reached a little outside the slider's own frame */
+/* Only the knob takes a finger, from a little outside too; a finger beside it belongs to the swipe. */
 - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)event
 {
-    if (!self.hidden && self.userInteractionEnabled && self.alpha > .01f && [_slider pointInside:[self convertPoint:p toView:_slider] withEvent:event])
+    UIView *v = [super hitTest:p withEvent:event];
+    CGRect b = _slider.bounds, knob = [_slider thumbRectForBounds:b trackRect:[_slider trackRectForBounds:b] value:_slider.value];
+
+    if (v && _slider.enabled && CGRectContainsPoint(CGRectInset(knob, -18, -18), [self convertPoint:p toView:_slider]))
         return _slider;
-    return [super hitTest:p withEvent:event];
+    return v ? self : nil;
 }
 
 - (BOOL)leoBusy { return _slider.tracking; }
@@ -364,8 +329,8 @@ static UILabel *caption(int t)
         _slider.enabled = there;
         _slider.alpha = there ? 1 : .5f;
     }
-    [_slider leoSet:v];
-    [_slider layoutIfNeeded];
+    if (v >= 0 && v <= 1)               /* not for a value that is no number */
+        [_slider setValue:v animated:NO];
 }
 
 - (void)leoVolumeNow
@@ -374,7 +339,7 @@ static UILabel *caption(int t)
 
     if (!_leoCategory)
         return;
-    [[objc_getClass("AVSystemController") sharedAVSystemController] setVolumeTo:[_slider leoValue] forCategory:_leoCategory];
+    [[objc_getClass("AVSystemController") sharedAVSystemController] setVolumeTo:_slider.value forCategory:_leoCategory];
     took = CFAbsoluteTimeGetCurrent() - now;
     if (took < 0 || took > 1)
         took = 0;                       /* the clock was set in between */
@@ -386,7 +351,7 @@ static UILabel *caption(int t)
     if (_leoKind == BRIGHTNESS) {       /* as -[SBNowPlayingBar _brightnessSliderChanged:] does it */
         if (!_leoHold)
             _leoHold = BKSDisplayBrightnessTransactionCreate(kCFAllocatorDefault);
-        [[objc_getClass("SBBrightnessController") sharedBrightnessController] setBrightnessLevel:[_slider leoValue]];
+        [[objc_getClass("SBBrightnessController") sharedBrightnessController] setBrightnessLevel:_slider.value];
     } else {
         CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
         if (now >= _leoNext || _leoNext - now > 1)
@@ -582,11 +547,12 @@ static void do_wifi(void *on)
 @interface LeoTrayPage : UIView {
     UIView *_board;                     /* the five buttons */
     UIButton *_button[BUTTONS];
-    UILabel *_name[BUTTONS];
+    UIImageView *_name[BUTTONS];
     UIActivityIndicatorView *_wait;
     LeoTrayRow *_row;                   /* the slider in place of the buttons */
     int _leoOpen;                       /* BRIGHTNESS or VOLUME, -1: the buttons */
     float _leoFrom;
+    BOOL _leoGoing;                     /* to Settings, after a long press */
     CFRunLoopTimerRef _leoTimer;
 }
 - (void)leoStart;
@@ -597,7 +563,7 @@ static void do_wifi(void *on)
 @end
 
 static LeoTrayPage *page;
-static LeoTrayRow *light;               /* page 2 */
+static LeoTrayRow *light;               /* the last page */
 
 static void second(CFRunLoopTimerRef t, void *info)
 {
@@ -653,7 +619,13 @@ static void told(int which, int is)
             _button[i].exclusiveTouch = YES;
             _button[i].accessibilityLabel = text(i == GPS ? T_LOCATION : i);
             [_button[i] addTarget:self action:@selector(leoTap:) forControlEvents:UIControlEventTouchUpInside];
-            _name[i] = [caption(i) retain];
+            _button[i].adjustsImageWhenDisabled = NO;
+            _name[i] = [[UIImageView alloc] init];
+            if (i < BRIGHTNESS) {
+                UILongPressGestureRecognizer *g = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(leoLong:)];
+                [_button[i] addGestureRecognizer:g];            /* half a second; it takes the finger away from the button */
+                [g release];
+            }
             [_board addSubview:_button[i]];
             [_board addSubview:_name[i]];
         }
@@ -670,9 +642,8 @@ static void told(int which, int is)
     int i;
 
     for (i = 0; i < BUTTONS; i++) {
-        int now = i < 3 ? sw[i].now : ON, slider = i >= 3;
-        [_button[i] setImage:picture(P_BUTTON, i, slider ? PLATE_PLAIN : now == TURNING ? PLATE_WAIT : now == ON ? PLATE_ON : PLATE_OFF) forState:UIControlStateNormal];
-        _button[i].adjustsImageWhenDisabled = NO;
+        int now = i < 3 ? sw[i].now : ON, slider = i >= BRIGHTNESS;
+        [_button[i] setImage:button_picture(i, slider ? SIGN_SILVER : now == TURNING ? SIGN_NONE : now == ON ? SIGN_BLUE : SIGN_SILVER) forState:UIControlStateNormal];
         _button[i].enabled = now != GONE;
         _button[i].alpha = now == GONE ? .45f : 1;
         _name[i].alpha = now == GONE ? .45f : 1;
@@ -696,9 +667,11 @@ static void told(int which, int is)
     for (i = 0; i < BUTTONS; i++) {
         leo_place_button(b.size.width, b.size.height, i, &plate, &name);
         _button[i].frame = rect(plate);
+        if (_name[i].bounds.size.width != name.w)
+            _name[i].image = name_picture(text(i), name.w);
         _name[i].frame = rect(name);
         if (i == BLUETOOTH)
-            _wait.center = CGPointMake(plate.x + PLATE / 2, plate.y + PLATE / 2);
+            _wait.center = CGPointMake(plate.x + (int)MIDDLE_X, plate.y + (int)MIDDLE_Y);
     }
     _row.bounds = b;                    /* bounds and centre: the row may be on its way, with a transform */
     _row.center = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
@@ -789,7 +762,7 @@ static void told(int which, int is)
 
     if (_leoOpen >= 0 || i < 0 || i >= BUTTONS)
         return;
-    if (i >= 3) {
+    if (i >= BRIGHTNESS) {
         [self leoOpen:i];
         return;
     }
@@ -810,6 +783,24 @@ static void told(int which, int is)
         dispatch_async_f(slow, arg, do_bluetooth);
     [self leoShow];
     [self leoAsk];
+}
+
+/* the tray goes away first, else it would stay open over Settings when that is in front already */
+- (void)leoLong:(UILongPressGestureRecognizer *)g
+{
+    if (g.state != UIGestureRecognizerStateBegan || _leoOpen >= 0 || _leoGoing)
+        return;
+    _leoGoing = YES;
+    [[objc_getClass("SBUIController") sharedInstance] dismissSwitcherAnimated:YES];
+    [self performSelector:@selector(leoGo:) withObject:[NSNumber numberWithInt:(int)g.view.tag] afterDelay:.4];
+}
+
+- (void)leoGo:(NSNumber *)which
+{
+    static NSString *const where[] = { @"prefs:root=WIFI", @"prefs:root=Bluetooth", @"prefs:root=Privacy&path=LOCATION" };
+
+    _leoGoing = NO;
+    [(id)[UIApplication sharedApplication] applicationOpenURL:[NSURL URLWithString:where[[which intValue]]] publicURLsOnly:NO];
 }
 
 - (void)leoAsk
@@ -881,7 +872,7 @@ static id our_views(id self, SEL name)
             light = [[LeoTrayRow alloc] initWithKind:BRIGHTNESS];
         }
         if (page && light) {
-            id all = [[NSArray arrayWithObjects:page, light, nil] arrayByAddingObjectsFromArray:theirs];
+            id all = [[[NSArray arrayWithObject:page] arrayByAddingObjectsFromArray:theirs] arrayByAddingObject:light];
             in_tray = 1;
             return all;
         }
@@ -903,10 +894,10 @@ static void our_appear(id self, SEL name, int i)
     shown = i;
     if (i == 0)
         [page leoStart];
-    else if (i == 1)
+    else if (i == LAST)
         [light leoStart];
     else
-        ((void (*)(id, SEL, int))apple[APPEAR])(self, name, i - OURS);
+        ((void (*)(id, SEL, int))apple[APPEAR])(self, name, i - 1);
 }
 
 static void our_disappear(id self, SEL name, int i)
@@ -919,10 +910,10 @@ static void our_disappear(id self, SEL name, int i)
         shown = -1;
     if (i == 0)
         [page leoStop];
-    else if (i == 1)
+    else if (i == LAST)
         [light leoStop];
     else
-        ((void (*)(id, SEL, int))apple[DISAPPEAR])(self, name, i - OURS);
+        ((void (*)(id, SEL, int))apple[DISAPPEAR])(self, name, i - 1);
 }
 
 static int our_cancel(id self, SEL name, UIView *v)
@@ -936,12 +927,12 @@ static int our_cancel(id self, SEL name, UIView *v)
     return ((int (*)(id, SEL, UIView *))apple[CANCEL])(self, name, v);
 }
 
-/* Apple: "further than one page away from the icons" */
+/* Apple: "further than one page away from the icons"; it means its own last page */
 static int our_airplay(id self, SEL name)
 {
     int yes = ((int (*)(id, SEL))apple[AIRPLAY])(self, name);
 
-    return there() ? (yes & 0xff) && shown > OURS : yes;
+    return there() ? (yes & 0xff) && shown == APPLES : yes;
 }
 
 /* the page stays the same when the tray is laid out again; Apple goes to the far left end from any page beside the icons */
@@ -950,7 +941,7 @@ static CGPoint our_offset(id self, SEL name, CGPoint old, CGSize size, int turne
     if (there() && size.width > 0 && old.x >= 0) {
         int i = (int)(old.x / size.width + .5f);
 
-        if (i < OURS + APPLES)
+        if (i < PAGES)
             return CGPointMake(i * new_size.width, 0);
     }
     return ((CGPoint (*)(id, SEL, CGPoint, CGSize, int, CGSize, int))apple[OFFSET])(self, name, old, size, turned, new_size, turn);
@@ -968,7 +959,7 @@ static void our_volume_key(id self, SEL name, void *event)
 
 static int our_music_there(id self, SEL name)
 {
-    if (in_volume_key && there() && (shown == 0 || shown == 1))
+    if (in_volume_key && there() && (shown == 0 || shown == LAST))
         return 0;
     return ((int (*)(id, SEL))apple[MUSIC_THERE])(self, name);
 }

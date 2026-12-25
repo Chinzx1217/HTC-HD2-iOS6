@@ -2,6 +2,8 @@
 // No login, no cookie, no other name than our own. One server at a time; the next one only if it does not answer.
 // The server learns the address of the phone, the search words and the films; the small pictures come from YouTube's own picture server.
 #import "HD2OnlineSource.h"
+#import "HD2Player.h"
+#include "hd2vdec.h"
 
 static NSString *const Servers[] = { @"http://femboy.email:730", @"http://yt2009.tails1154.com:6746" };
 enum { SERVERS = 2 };
@@ -13,9 +15,9 @@ static NSString *TestServer(void) {
     dispatch_once(&once, ^{ t = [[NSString stringWithContentsOfFile:@"/var/mobile/Media/Films/youtube-test.txt" encoding:NSUTF8StringEncoding error:NULL] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]; });
     return t;
 }
-static NSString *Base(int server) { return TestServer() ?: Servers[server]; }
-static NSString *const QualityKey = @"HD2Quality";
-static NSString *const Paths[HD2Qualities] = { nil, @"/http_3gp?v=", @"/http_3gp_288?v=", @"/channel_fh264_getvideo?v=" };    // 176x144, 352x288, 640x360
+static NSString *Base(int server) { return [TestServer() componentsSeparatedByString:@" "][0] ?: Servers[server]; }
+static NSString *const QualityKey = @"HD2Quality", *const ServerKey = @"HD2Server";
+static NSString *const Paths[HD2Qualities] = { nil, @"/http_3gp?v=", @"/http_3gp_288?v=", @"/channel_fh264_getvideo?v=", @"/get_480?video_id=" };    // 176x144, 352x288, 640x360, 854x480
 
 @implementation HD2OnlineSource {
     NSOperationQueue *_lists, *_pictures;
@@ -26,14 +28,21 @@ static volatile int First;                          // the server that answered 
 
 - (instancetype)init {
     if ((self = [super init])) {
+        First = [[NSUserDefaults standardUserDefaults] integerForKey:ServerKey] == 1;
         _lists = [NSOperationQueue new];
         _lists.maxConcurrentOperationCount = 2;
         _pictures = [NSOperationQueue new];
         _pictures.maxConcurrentOperationCount = 3;
         _stills = [NSCache new];
         _stills.countLimit = 60;                    // 43 KB each
+        [_pictures addOperationWithBlock:^{ [HD2Store tidy]; }];
     }
     return self;
+}
+
++ (double)limits {                                  // the test file may shorten the time limits: "http://... 0.05"
+    NSArray *t = [TestServer() componentsSeparatedByString:@" "];
+    return t.count > 1 && [t[1] doubleValue] > 0 ? [t[1] doubleValue] : 1;
 }
 
 + (HD2Quality)quality {
@@ -48,7 +57,8 @@ static volatile int First;                          // the server that answered 
         case HD2Automatic: return L(@"Automatic");
         case HD2Small: return tube_has_amr() ? L(@"Small (slow connection)") : nil;
         case HD2Normal: return L(@"Normal");
-        default: return L(@"Better quality");
+        case HD2Better: return L(@"Better quality");
+        default: return hd2vdec_there() ? L(@"High quality (480p)") : nil;      // far too much without the video decoder of the phone
     }
 }
 
@@ -93,7 +103,6 @@ static NSArray *Fetch(NSString *path, BOOL comments) {
         int status = net_get([Base(s) stringByAppendingString:path].UTF8String, 25, 4 << 20, &d, NULL, NULL, 0);
         NSArray *found = status == 200 && d ? Videos(d, comments) : nil;
         free(d);
-        NSLog(@"HD2Tube: list from server %d: %d, %lu", s, status, (unsigned long)found.count);
         if (found) { First = s; return found; }
     }
     return nil;
@@ -122,17 +131,19 @@ static NSArray *Like(HD2Video *v) {
 
 // The start page: what goes with the last three films that were watched, then what is popular now (the list notPipe shows), then YouTube's old picks.
 // The server is asked about one film at a time and never gets the history as a whole.
-static NSArray *StartPage(NSArray *watched) {
+// FIRST gets the popular ones at once: with the rest it is up to eight questions one after another.
+static NSArray *StartPage(NSArray *watched, void (^first)(NSArray *)) {
+    NSArray *now = Fetch(@"/feeds/api/standardfeeds/most_popular?flags=hype-homepage", NO);
+    if (now.count && first) first(now);
     NSMutableArray *r = [NSMutableArray array], *likes = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
     for (HD2Video *v in watched) [seen addObject:v.ident];
     for (NSUInteger i = 0; i < MIN(3u, watched.count); i++) {
         NSArray *l = Like(watched[i]);
-        if (!l) return nil;
+        if (!l) break;
         [likes addObject:l];
     }
     for (NSUInteger n = 0; n < 6; n++) for (NSArray *l in likes) if (n < l.count) Add(r, seen, l[n]);
-    NSArray *now = Fetch(@"/feeds/api/standardfeeds/most_popular?flags=hype-homepage", NO);
     for (HD2Video *v in now) Add(r, seen, v);
     NSArray *picks = Fetch(@"/feeds/api/standardfeeds/recently_featured", NO);
     for (HD2Video *v in picks) Add(r, seen, v);
@@ -147,8 +158,18 @@ static NSArray *StartPage(NSArray *watched) {
 }
 
 - (void)videosIn:(HD2List)list text:(NSString *)text done:(HD2Found)done {
-    NSArray *watched = [HD2Store history];
-    if (list == HD2Featured) [self find:^{ return StartPage(watched); } done:done];
+    NSArray *watched = [HD2Store history], *old = list <= HD2MostViewed ? [HD2Store kept:list] : nil;
+    if (old.count) done(old, nil);
+    if (list <= HD2MostViewed) {
+        HD2Found all = done;
+        done = ^(NSArray *videos, NSString *why) {
+            if (videos.count) dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{ [HD2Store keep:videos list:list]; });
+            all(videos, why);
+        };
+    }
+    if (list == HD2Featured) [self find:^{
+        return StartPage(watched, old.count ? nil : ^(NSArray *some) { dispatch_async(dispatch_get_main_queue(), ^{ done(some, nil); }); });
+    } done:done];
     else if (list == HD2MostViewed) [self find:^{
         return [Fetch(@"/feeds/api/standardfeeds/most_popular", NO) sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(HD2Video *a, HD2Video *b) { return [@(b.views) compare:@(a.views)]; }];
     } done:done];
@@ -173,10 +194,14 @@ static NSArray *StartPage(NSArray *watched) {
     UIImage *ready = [_stills objectForKey:ident];
     if (ready) { done(ready); return; }
     [_pictures addOperationWithBlock:^{
-        char *d = NULL;
-        int n = 0, status = net_get([NSString stringWithFormat:@"%@/vi/%@/default.jpg", TestServer() ?: @"http://i.ytimg.com", ident].UTF8String, 12, 1 << 20, &d, &n, NULL, 0);
-        UIImage *i = status == 200 && d ? [UIImage imageWithData:[NSData dataWithBytes:d length:(NSUInteger)n]] : nil;
-        free(d);
+        UIImage *i = [UIImage imageWithData:[HD2Store still:ident]];
+        if (!i) {
+            char *d = NULL;
+            int n = 0, status = net_get([NSString stringWithFormat:@"%@/vi/%@/default.jpg", TestServer() ?: @"http://i.ytimg.com", ident].UTF8String, 12, 1 << 20, &d, &n, NULL, 0);
+            NSData *jpeg = status == 200 && d ? [NSData dataWithBytes:d length:(NSUInteger)n] : nil;
+            free(d);
+            if ((i = [UIImage imageWithData:jpeg])) [HD2Store keepStill:jpeg of:ident];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (i) [self->_stills setObject:i forKey:ident];
             done(i);
@@ -197,8 +222,9 @@ static net_film *Prepare(int server, HD2Quality q, NSString *ident, int seconds)
     return f;
 }
 
-// bytes/s of the film's first seconds, from the first bytes on: the way to the server and its slow beginning do not count
-static double Speed(net_film *f) {
+// bytes/s of the film's first seconds, from the first bytes on: the way to the server and its slow beginning do not count.
+// A server that is clearly fast enough for the film is known after a moment.
+static double Speed(net_film *f, double length) {
     double began = CFAbsoluteTimeGetCurrent(), now = began, first = 0;
     int64_t had = 0;
     net_state s;
@@ -207,13 +233,14 @@ static double Speed(net_film *f) {
         net_look(f, &s);
         now = CFAbsoluteTimeGetCurrent();
         if (!first && s.to >= 16384) { first = now; had = s.to; }
-    } while (now - began < 8 && !(first && now - first > 2) && s.to - had < 300000 && s.to < s.size && !s.broken);
+        if (first && now - first > 0.4 && (s.to - had) / (now - first) > 1.5 * s.size / (length > 1 ? length : 300)) break;
+    } while (now - began < 5 && !(first && now - first > 1.5) && s.to - had < 200000 && s.to < s.size && !s.broken);
     if (s.size && s.to >= s.size) return 1e6;       // all of it is here
     return first && now > first ? (s.to - had) / (now - first) : s.to / (now - began);
 }
 
 // Seconds of the film in hand before it begins, by how many times faster than the film the server is. Never the whole film: a slow server means a stop later, not a long wait now.
-static double Ahead(double times) { return times > 1.5 ? 3 : times > 1.15 ? 5 : times > 0.9 ? 8 : 12; }
+static double Ahead(double times) { return times > 1.5 ? 2 : times > 1.15 ? 3 : times > 0.9 ? 5 : 8; }
 
 - (void)openVideo:(HD2Video *)video tell:(void (^)(NSString *))tell done:(void (^)(HD2Stream *, NSString *))done {
     NSString *ident = video.ident;
@@ -226,20 +253,19 @@ static double Ahead(double times) { return times > 1.5 ? 3 : times > 1.15 ? 5 : 
         int first = First;
         if (wanted == HD2Automatic) {               // 640x360 needs the fewest bytes and is there at once: its first seconds show how fast a server is
             say(L(@"Measuring the connection\u2026"));
-            for (int i = 0; i < SERVERS; i++) {     // one after the other; the second one only if the first is too slow for the film
+            for (int i = 0; i < SERVERS; i++) {     // the one that was good last time; the other one only if this one fails or would stop all the time
                 int s = (first + i) % SERVERS;
                 net_film *g = Prepare(s, HD2Better, ident, 60);
                 if (!g) continue;
-                double v = Speed(g);
+                double v = Speed(g, length);
                 net_state n;
                 net_look(g, &n);
                 double each = n.size / (length > 1 ? length : 300);
-                NSLog(@"HD2Tube: server %d gives %.0f KB/s, the film needs %.0f", s, v / 1000, each / 1000);
-                if (v > speed) { if (f) net_release(f); f = g; speed = v; First = s; }
+                if (!f || v > speed * 1.3) { if (f) net_release(f); f = g; speed = v; First = s; }      // the first one has gone on loading: only for a clear gain
                 else net_release(g);
-                if (speed > each * 1.15) break;
+                if (speed > each * 0.7) break;
             }
-            if (f && speed > 66000) {               // 352x288 has 60 KB/s but is much less work for the phone; only if the server has it ready
+            if (f && speed > 66000 && !hd2vdec_there() && [[NSUserDefaults standardUserDefaults] boolForKey:HD2TooMuchKey]) {        // 640x360 was too much work for this phone: 352x288 has 60 KB/s but is much less; only if the server has it ready
                 net_film *g = Prepare(First, HD2Normal, ident, 5);
                 if (g) { net_release(f); f = g; }
             }
@@ -247,9 +273,10 @@ static double Ahead(double times) { return times > 1.5 ? 3 : times > 1.15 ? 5 : 
             int s = (first + i) % SERVERS;
             say(L(@"The server is preparing the video\u2026"));
             f = Prepare(s, wanted, ident, 240);
-            if (f) { First = s; speed = Speed(f); }
+            if (f) { First = s; speed = Speed(f, length); }
         }
-        if (!f && wanted != HD2Automatic && wanted != HD2Better && (f = Prepare(First, HD2Better, ident, 60))) speed = Speed(f);
+        if (f && wanted != HD2Small) [[NSUserDefaults standardUserDefaults] setInteger:First forKey:ServerKey];
+        if (!f && wanted != HD2Automatic && wanted != HD2Better && (f = Prepare(First, HD2Better, ident, 60))) speed = Speed(f, length);
         HD2Stream *stream = nil;
         if (f) {
             net_state n;
@@ -262,7 +289,7 @@ static double Ahead(double times) { return times > 1.5 ? 3 : times > 1.15 ? 5 : 
     });
 }
 
-- (void)filmIsPlaying:(BOOL)on { _pictures.suspended = on; }
+- (void)filmIsPlaying:(BOOL)on { _pictures.maxConcurrentOperationCount = on ? 1 : 3; }       // 3 KB each, for the page below the film
 
 - (NSString *)emptyText:(HD2List)list {
     switch (list) {

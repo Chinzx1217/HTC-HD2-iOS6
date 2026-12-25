@@ -1,6 +1,6 @@
 """card_radio.py TARGET [--write]   TARGET = the mounted card like G:, a card image, or a bare ROOTFS.HFS
 Adds the FM radio app (fm\\out\\Radio.app, built by build_app.py) as /Applications/Radio.app to ios6\\ROOTFS.HFS. From youtube\\tools\\card_app.py.
-An older one of ours that is already there gets the files that changed, in their own blocks; nothing else is replaced. Without --write everything is planned and checked through an overlay only.
+An older one of ours that is already there gets the files that changed, in their own blocks, and the files it does not have yet; nothing else is replaced. Without --write everything is planned and checked through an overlay only.
 Can be run again: says "already installed". HD2_UNDO=FILE keeps the old bytes, tools\\undo.py puts them back.
 New catalog entries go in with music\\hfs_add.py: real B-tree inserts, a full node is split, new IDs from the volume's own counter.
 Every write goes through the undo journal. Stops before the first write if a name is taken or the free blocks do not suffice."""
@@ -20,7 +20,8 @@ APPS, NAME, MODEL, SRC = '/Applications', 'Radio.app', 'Preferences.app', W + r'
 BESIDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), NAME)
 SRC = BESIDE if os.path.isdir(BESIDE) else SRC      # a release folder brings its own app
 KEEP_FREE = 512                                    # blocks that stay free for the system
-WANT = {'Radio', 'Info.plist', 'Default.png', 'Icon.png', 'Icon@2x.png'} | {'%s.lproj/%s.strings' % (a, b) for a in ('en', 'ja', 'zh-Hans', 'zh-Hant') for b in ('InfoPlist', 'Localizable')}
+WANT = {'Radio', 'Info.plist', 'Default.png', 'Icon.png', 'Icon@2x.png', 'Icon-Small.png', 'Icon-Small@2x.png'} | {'%s.lproj/%s.strings' % (a, b) for a in ('en', 'ja', 'zh-Hans', 'zh-Hant') for b in ('InfoPlist', 'Localizable')}
+LATER = {'Icon-Small.png', 'Icon-Small@2x.png'}     # not in the first version of the app
 
 
 def stop(text):
@@ -115,18 +116,20 @@ if (apps['cnid'], NAME) in before:
     base = '%s/%s' % (APPS, NAME)
     try:
         ours = plistlib.loads(v.read_file(base + '/Info.plist'))['CFBundleIdentifier'] == 'org.htcleo.radio'
-        ours = ours and {r['name'] for r in v.listdir(base)} == {p.split('/')[0] for p in files}
+        ours = ours and {p.split('/')[0] for p in files} - LATER <= {r['name'] for r in v.listdir(base)} <= {p.split('/')[0] for p in files}
     except (KeyError, FileNotFoundError):
         ours = False
     if not ours:
         stop('another %s is on the card' % NAME)
-    old = [p for p in sorted(files) if v.read_file(base + '/' + p) != files[p]]
-    if not old:
+    there = {r['name'] for r in v.listdir(base)}
+    add = sorted(p for p in LATER if p not in there)
+    old = [p for p in sorted(files) if p not in add and v.read_file(base + '/' + p) != files[p]]
+    if not old and not add:
         check(v)
         print('PLAN OK, already installed')
         sys.exit()
 else:
-    old = None
+    old, add = None, []
 
 CACHE = '/private/var/mobile/Library/Caches/com.apple.mobile.installation.plist'
 try:
@@ -138,8 +141,8 @@ else:
 
 # ---- room, before anything is laid out ----
 blocks = {p: -(-len(d) // bs) for p, d in files.items()}
-need = sum(blocks.values())
-if old is None and v.free_blocks < need + KEEP_FREE:
+need = sum(blocks.values()) if old is None else sum(blocks[p] for p in old + add)
+if v.free_blocks < need + KEEP_FREE:
     stop('%d free blocks, %d needed and %d must stay free' % (v.free_blocks, need, KEEP_FREE))
 c = Changes(f)
 try:
@@ -149,7 +152,7 @@ try:
         print('new contents for %s, %d bytes' % (p, len(files[p])))
     for p in [base] + [base + '/' + d for d in folders] if old is None else ():
         c.folder(p, *model['folder'][:2], model['folder'][2] & 0o7777)
-    for p in sorted(files) if old is None else ():
+    for p in sorted(files) if old is None else add:
         uid, gid, mode = model['program' if p == 'Radio' else 'file']
         c.file(base + '/' + p, files[p], uid, gid, mode & 0o7777)
     c.finish()
@@ -162,7 +165,7 @@ print('catalog IDs %s; %d catalog nodes changed, %d of them new by splitting (%d
 
 
 mine = {(c.look(p)['parent'], c.look(p)['name']) for p in c.replaced}
-home = before[(apps['cnid'], NAME)]['cnid'] if old else 0       # our folder, if it was there, and the language folders in it
+home = before[(apps['cnid'], NAME)]['cnid'] if old is not None else 0       # our folder, if it was there, and the language folders in it
 homes = {home} | {r['cnid'] for r in before.values() if r['type'] == 1 and r['parent'] == home} if home else set()
 
 
@@ -170,7 +173,7 @@ def others(vol, owned):
     """every other record byte for byte as before, and none of our blocks belongs to another file"""
     now = vol.records()
     for k, r in before.items():
-        if k != (apps['parent'], apps['name']) and k not in mine:
+        if k != (apps['parent'], apps['name']) and k not in mine and not (add and k == (apps['cnid'], NAME)):
             assert now[k]['raw'] == r['raw'], k
         if r['type'] == 2 and r['parent'] not in homes:
             for fork in (vol.data_fork(r), hfs.Fork(vol, r['raw'][168:248], r['cnid'], 0xFF)):

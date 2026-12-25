@@ -1,0 +1,34 @@
+{
+ "en": {
+  "*name": "Camera",
+  "The camera is not ready.": "The camera is not ready.",
+  "The camera is not sending a picture.": "The camera is not sending a picture.",
+  "The picture has stopped.": "The picture has stopped.",
+  "Camera will now close.": "Camera will now close.",
+  "The photo could not be saved.": "The photo could not be saved."
+ },
+ "zh-Hans": {
+  "*name": "相机",
+  "The camera is not ready.": "相机还没有准备好。",
+  "The camera is not sending a picture.": "相机没有传来画面。",
+  "The picture has stopped.": "画面停住了。",
+  "Camera will now close.": "相机即将自动关闭。",
+  "The photo could not be saved.": "无法存储照片。"
+ },
+ "zh-Hant": {
+  "*name": "相機",
+  "The camera is not ready.": "相機還沒有準備好。",
+  "The camera is not sending a picture.": "相機沒有傳來畫面。",
+  "The picture has stopped.": "畫面停住了。",
+  "Camera will now close.": "相機即將自動關閉。",
+  "The photo could not be saved.": "無法儲存照片。"
+ },
+ "ja": {
+  "*name": "カメラ",
+  "The camera is not ready.": "カメラの準備ができていません。",
+  "The camera is not sending a picture.": "カメラから映像が届きません。",
+  "The picture has stopped.": "映像が止まりました。",
+  "Camera will now close.": "カメラを自動的に終了します。",
+  "The photo could not be saved.": "写真を保存できませんでした。"
+ }
+}

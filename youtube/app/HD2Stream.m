@@ -17,6 +17,8 @@
 - (tube_source)picture { return net_source(_film, _need); }
 - (tube_source)sound { return net_source(_film, 0); }
 
+- (void)stop { net_stop(_film); }
+
 - (net_state)state {
     net_state s;
     net_look(_film, &s);

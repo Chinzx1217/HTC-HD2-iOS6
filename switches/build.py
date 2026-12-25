@@ -8,7 +8,7 @@ import struct
 import sys
 from pathlib import Path
 
-ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x40)
+ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x4000 if 'fast' in sys.argv else 0x40)
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 W = HERE.parent
@@ -34,7 +34,7 @@ board = (W / 'search-smooth' / 'ref' / 'SpringBoard.bin').read_bytes()
 own = machotypes.springboard(board)
 cache = dyldcache.Cache(str(W.parent / 'RUN55' / 'BOOT' / 'ios6' / 'ROOTFS.HFS'))
 rows = re.findall(r"\{ '([-+])', \"(\w+)\", \"([\w:]+)\",\s*\"([^\"]+)\" \}", SOURCES[0].read_text(encoding='utf-8'))
-assert len(rows) == 28, len(rows)
+assert len(rows) == 32, len(rows)
 IMAGE = {'BluetoothManager': '/BluetoothManager', 'CLLocationManager': '/CoreLocation', 'AVSystemController': '/Celestial'}
 for kind, cls, sel, types in rows:
     if cls in IMAGE:
@@ -51,6 +51,8 @@ print("%d methods: as in the phone's SpringBoard and shared cache; every library
 objs = []
 for src in SOURCES:
     objs.append(out / (src.name + '.o'))
+    if 'link' in sys.argv and objs[-1].exists() and objs[-1].stat().st_mtime > src.stat().st_mtime:       # "build.py link": only what is older than its source
+        continue
     flags = ['-marm', '-fno-objc-arc', '-fobjc-exceptions', '-Wno-deprecated-declarations', '-Wno-objc-root-class'] if src.suffix == '.m' else ['-mthumb', '-std=c99']
     wb.run([wb.LLVM / 'clang.exe', '-target', 'armv7-apple-ios6.0', '-fPIC', '-fno-stack-protector', '-Oz', '-Wall', '-Wextra', '-Werror',
             '-Wno-nullability-completeness', '-Wno-expansion-to-defined', *flags, '-isysroot', wb.SDK_HEADERS, '-c', src, '-o', objs[-1]], log)

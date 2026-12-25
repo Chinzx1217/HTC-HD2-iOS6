@@ -16,7 +16,7 @@ k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x40)
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent / 'wifi-panel' / 'tools'))
 import build as wb  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
 
 NAME, IDENT = 'Radio', 'org.htcleo.radio'
 FW = '/System/Library/Frameworks/%s.framework/%s'
@@ -76,8 +76,8 @@ def program(text):
     print(NAME, len(data), 'bytes', [d.rsplit('/', 1)[1] for d in p['dylibs']])
 
 
-def icon(size, name):
-    """Own drawing: a tuning scale with its needle and two waves. iOS adds the round corners."""
+def icon():
+    """Own drawing: a tuning scale with its needle and two waves. Square; see tile()."""
     s = 912
     im = Image.new('RGB', (s, s))
     d = ImageDraw.Draw(im)
@@ -97,7 +97,27 @@ def icon(size, name):
         long = i % 3 == 0
         d.rectangle([x - 7, 620, x + 7, 620 + (150 if long else 90)], fill=(70, 74, 80) if long else (140, 144, 150))
     d.polygon([(420, 572), (492, 572), (466, 830), (446, 830)], fill=(230, 74, 40))
-    im.resize((size, size), Image.LANCZOS).save(app / name)
+    return im
+
+
+def rounded(im, side, radius):
+    """a square picture of `side` pixels with clear corners"""
+    m = Image.new('L', (side * 8, side * 8))
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, side * 8 - 1, side * 8 - 1], radius * 8, fill=255)
+    out = im.resize((side, side), Image.LANCZOS).convert('RGBA')
+    out.putalpha(m.resize((side, side), Image.LANCZOS))
+    return out
+
+
+def tile(im, s):
+    """59 x 60 points, as Apple's own icons in /Applications: iOS puts no mask on those, so the corners and the shadow are in the picture"""
+    r = rounded(im, 57 * s, 10 * s)
+    out = Image.new('RGBA', (59 * s, 60 * s))
+    dark = Image.new('L', out.size)
+    dark.paste(r.getchannel('A'), (s, 2 * s))
+    out.putalpha(dark.filter(ImageFilter.GaussianBlur(.8 * s)).point(lambda v: int(v * .45)))
+    out.alpha_composite(r, (s, 0))
+    return out
 
 
 def main():
@@ -106,8 +126,10 @@ def main():
         d.mkdir(parents=True, exist_ok=True)
     text = src.read_text(encoding='utf-8')
     program(text)
-    icon(57, 'Icon.png')
-    icon(114, 'Icon@2x.png')
+    art = icon()
+    for s, end in ((1, '.png'), (2, '@2x.png')):
+        tile(art, s).save(app / ('Icon' + end))                 # home screen
+        rounded(art, 29 * s, 5 * s).save(app / ('Icon-Small' + end))        # search and Settings
     start = Image.new('RGB', (320, 480))                        # what is there before the first picture: the two halves
     d = ImageDraw.Draw(start)
     d.rectangle([0, 20, 319, 229], fill=(8, 44, 52))
@@ -123,10 +145,10 @@ def main():
         (folder / 'Localizable.strings').write_bytes(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
         (folder / 'InfoPlist.strings').write_bytes(plistlib.dumps({'CFBundleDisplayName': titles[lang]}, fmt=plistlib.FMT_BINARY))
     info = dict(CFBundleIdentifier=IDENT, CFBundleName=NAME, CFBundleDisplayName=NAME, CFBundleExecutable=NAME, CFBundlePackageType='APPL', CFBundleSignature='????',
-                CFBundleInfoDictionaryVersion='6.0', CFBundleDevelopmentRegion='en', CFBundleLocalizations=list(words), CFBundleVersion='1', CFBundleShortVersionString='1.0', LSRequiresIPhoneOS=True,
+                CFBundleInfoDictionaryVersion='6.0', CFBundleDevelopmentRegion='en', CFBundleLocalizations=list(words), CFBundleVersion='2', CFBundleShortVersionString='1.0.1', LSRequiresIPhoneOS=True,
                 CFBundleSupportedPlatforms=['iPhoneOS'], MinimumOSVersion='6.0', UIDeviceFamily=[1], DTPlatformName='iphoneos', DTSDKName='iphoneos6.1', DTPlatformVersion='6.1',
                 UIBackgroundModes=['audio'], UIStatusBarStyle='UIStatusBarStyleBlackOpaque', UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'], UIPrerenderedIcon=True,
-                CFBundleIconFile='Icon.png', CFBundleIconFiles=['Icon.png', 'Icon@2x.png'])
+                CFBundleIconFile='Icon.png', CFBundleIconFiles=['Icon.png', 'Icon@2x.png', 'Icon-Small.png', 'Icon-Small@2x.png'])
     (app / 'Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
     files = [q for q in app.rglob('*') if q.is_file()]
     print(len(files), 'files', sum(q.stat().st_size for q in files), 'bytes')

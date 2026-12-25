@@ -22,6 +22,8 @@ static NSString *Stars(double s) {
 }
 
 static void Play(UIViewController *from, NSArray *videos, NSInteger at, id<HD2Source> source) {
+    HD2Player *on = (HD2Player *)from.navigationController.parentViewController;     // the page below a film: the player is there already
+    if ([on isKindOfClass:[HD2Player class]]) { [on playVideos:videos at:at]; return; }
     [from presentViewController:[[HD2Player alloc] initWithVideos:videos at:at source:source] animated:NO completion:nil];
 }
 
@@ -187,6 +189,8 @@ static UILabel *Text(UIView *in, CGRect r, UIFont *font, UIColor *colour) {
     HD2Found done = ^(NSArray *videos, NSString *why) {
         HD2ListScreen *s = me;
         if (!s || mine != s->_asked) return;        // an older question
+        if (s->_videos.count && !s->_owner && s->_list <= HD2MostViewed &&         // the list of last time is there: it stays if nothing came, and while it is being read
+            (!videos.count || (s.tableView.contentOffset.y > 0 && ![[videos[0] ident] isEqual:[s->_videos[0] ident]]))) return;
         s->_videos = videos;
         [s.tableView reloadData];
         [s sayIfEmpty:why];
@@ -364,7 +368,17 @@ enum { Film, About, Buttons, Related, Sections };
     [super viewWillAppear:animated];
     [self gatherFacts];
     [self.tableView reloadData];
-    if (_like.count) return;
+    [self askLike];
+}
+
+- (void)setWaits:(BOOL)waits {
+    if (_waits == waits) return;
+    _waits = waits;
+    if (!waits) [self askLike];
+}
+
+- (void)askLike {
+    if (_like.count || _waits) return;
     __weak HD2DetailScreen *me = self;
     [_source videosLike:_video done:^(NSArray *videos, NSString *why) {
         HD2DetailScreen *s = me;

@@ -4,6 +4,19 @@
 
 The first package is the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
+## 25 December 2026, evening
+
+None of this is in the package of 25 December.
+
+Confirmed on our phone: Maps with search, Voice Control, the back key, auto-brightness, the proximity sensor, screenshots saved in Photos, music that stops when the headphones are pulled out, and a GPS position in Hardware Check.
+
+New source, not confirmed on the phone:
+
+- **Wi-Fi speed** (`web/kernel`): the driver dropped received data in bursts. Checked on the computer only.
+- **Camera** (`camera`): the sensor and its power answer on the phone. No picture yet. Do not run `camera count` without the parts in `camera/next6`: the phone can freeze.
+- **Mobile data, calls and SMS** (`cell`): **do not switch this on.** Opening the modem's AT channel was followed by a modem reset both times. Wi-Fi, Bluetooth, sound and power off then stay away until the battery is taken out.
+- **Protection when the modem is down** (`modem-down`), **hardware video decoding** (`vdec-next`), **GPS for apps** (`gps`), **storage and Cydia** (`cydia`), **screenshots** (`screenshot`), and the full settings page (`hd2-settings/common2`).
+
 ## 25 December 2026, afternoon
 
 Except for two fingers, none of this is in the package of 25 December.

@@ -9,6 +9,15 @@ static NSString *const OrderKey = @"HD2Tabs";
 @property (strong, nonatomic) id<HD2Source> source;
 @end
 
+// The lists stay upright; only the player turns.
+@interface HD2Bar : UITabBarController
+@end
+
+@implementation HD2Bar
+- (BOOL)shouldAutorotate { return NO; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskPortrait; }
+@end
+
 @implementation HD2App
 
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
@@ -21,14 +30,18 @@ static NSString *const OrderKey = @"HD2Tabs";
         if (n.intValue < 0 || n.intValue >= HD2Lists || ![source fills:(HD2List)n.intValue]) continue;
         [tabs addObject:[[UINavigationController alloc] initWithRootViewController:[[HD2ListScreen alloc] initWithList:(HD2List)n.intValue source:source]]];
     }
-    UITabBarController *bar = [UITabBarController new];     // more than five: iOS makes "More" itself, with its Edit button
+    UITabBarController *bar = [HD2Bar new];     // more than five: iOS makes "More" itself, with its Edit button
     bar.viewControllers = tabs;
     bar.delegate = self;
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.window.rootViewController = bar;
     [self.window makeKeyAndVisible];
+    [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];       // so that a film can begin the way the phone is held
     return YES;
 }
+
+// What the app as a whole may do. Info.plist says upright, for the start; this counts afterwards.
+- (UIInterfaceOrientationMask)application:(UIApplication *)app supportedInterfaceOrientationsForWindow:(UIWindow *)window { return UIInterfaceOrientationMaskAllButUpsideDown; }
 
 - (void)applicationDidReceiveMemoryWarning:(UIApplication *)app { [self.source freeMemory]; }
 

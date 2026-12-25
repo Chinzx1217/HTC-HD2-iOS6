@@ -15,6 +15,7 @@
 
 // What the blue arrow opens.
 @interface HD2DetailScreen : UITableViewController
+@property (nonatomic) BOOL waits;                   // YES: related videos are not asked for yet, the film needs the connection
 - (instancetype)initWithVideo:(HD2Video *)video source:(id<HD2Source>)source;
 @end
 

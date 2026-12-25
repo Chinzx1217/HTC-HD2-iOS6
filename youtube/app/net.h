@@ -18,6 +18,7 @@ typedef struct {
 net_film *net_open(const char *url, int *status);   /* blocks until the size is known; NULL: *status as net_get */
 tube_source net_source(net_film *f, int need);      /* one reader; NEED = bytes in hand before playing goes on */
 void net_look(net_film *f, net_state *s);
+void net_stop(net_film *f);                         /* nobody wants it any more: readers that wait give up now */
 void net_release(net_film *f);                      /* the opener's own hold; the readers have theirs */
 
 /* The feeds of the old YouTube programs */

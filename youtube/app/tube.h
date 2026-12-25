@@ -15,11 +15,13 @@ typedef struct {
 	int64_t size;                                   /* 0 = not known */
 	void *ctx;
 	int (*enough)(void *ctx);                       /* 1 = enough in hand to play on; NULL = always. Must not call the player */
+	int (*part)(void *ctx, int64_t at, uint8_t *to, int bytes);              /* a small piece of the file's head apart from READ, as in index.h; may be NULL */
 } tube_source;
 
 typedef struct {                                    /* one picture for the canvas */
 	uint8_t *pixels;                                /* BGRA, alpha 255 */
-	int width, height, row;                         /* as stored: a lying film is already turned */
+	int width, height, row;                         /* as stored: already turned */
+	int side;                                       /* the way it is turned */
 	double at;                                      /* seconds */
 	int slot;
 } tube_picture;
@@ -33,13 +35,17 @@ typedef struct {
 	int holding;                                    /* 1 = waits for data, the clock stands still */
 	int stops;                                      /* how often a running film had to wait */
 	int sound_error, picture_error;
+	int dsp, dsp_error;                             /* 1 the DSP decodes, 0 FFmpeg from the start, -1 FFmpeg after the DSP failed: dsp_error says why */
+	int part, odd;                                  /* its table of contents is read piece by piece; and is not in order: open it again after tube_whole = 1 */
 } tube_stats;
+extern volatile int tube_whole;                     /* 1: the next film is opened with its whole table of contents */
 
 enum { TUBE_CANVAS_W = 320, TUBE_CANVAS_H = 480 };
 
 /* Opens both (the same file may be given twice, with two sources) and starts to fill. Blocks. NULL: *why says it.
+ * SIDE: how iOS has turned the screen: 0 upright, 1 a quarter to the right (keys on the right), -1 to the left. The pictures are laid out for the panel.
  * Takes over both sources, also when it fails. sound.read == NULL: a film without sound. */
-tube *tube_open(tube_source picture, tube_source sound, double start, const char **why);
+tube *tube_open(tube_source picture, tube_source sound, double start, int side, const char **why);
 void tube_close(tube *t);                           /* pictures still held stay valid until they are given back */
 
 double tube_length(tube *t);                        /* seconds, 0 = not known */
@@ -57,7 +63,7 @@ double tube_clock(tube *t, int64_t played);
 /* The newest picture for the time NOW, if it is another one than last time (1), else 0. Give each one back. */
 int tube_take(tube *t, double now, tube_picture *p);
 void tube_give(tube *t, int slot);
-void tube_upright(tube *t, int on);                 /* a wide film for a phone that is held upright: small, not turned */
+void tube_turn(tube *t, int side);                  /* SIDE as in tube_open; the pictures that are ready already keep theirs */
 void tube_look(tube *t, tube_stats *s);
 
 /* One picture from near the beginning, not turned, inside W x H, tightly packed BGRA; PX has room for W x H, W a multiple of 4. No threads. Takes over the source.
@@ -67,5 +73,5 @@ int tube_still(tube_source s, int w, int h, uint8_t *px, tube_info *info);
 
 /* parts that the PC test calls alone */
 typedef struct { int w, h, turned; } tube_shape;
-tube_shape tube_fit(int w, int h, double pixel_aspect);
+tube_shape tube_fit(int w, int h, double pixel_aspect, int side);
 #endif

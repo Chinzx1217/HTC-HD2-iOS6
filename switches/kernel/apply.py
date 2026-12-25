@@ -100,7 +100,7 @@ leo_switches_exit(pid_t pid, int status)
 
 /*
  * leo_wifiloc (default 1): locationd starts with leo-wifiloc.dylib'''),
-    ('	if ((leo_search_pid && pid == leo_search_pid) || ', '	if ((leo_search_pid && pid == leo_search_pid) || (leo_switches_pid && pid == leo_switches_pid) || '),
+    ('(leo_search_pid && pid == leo_search_pid) || ', '(leo_search_pid && pid == leo_search_pid) || (leo_switches_pid && pid == leo_switches_pid) || '),
     ('	leo_search_exit(pid, status);\n', '	leo_switches_exit(pid, status);\n	leo_search_exit(pid, status);\n'),
     ('	if (leo_search_wanted(imgp)) {\n		' + ENV + '		' + ADD, '''	{	/* both libraries in one variable: the loader reads only one */
 		static const char leo_search_env[] = "DYLD_INSERT_LIBRARIES=/usr/lib/leo-search.dylib",
@@ -133,7 +133,7 @@ int leo_photos_switches_verified(void);
 int leo_photos_switches_verified(void)
 {return leo_seals[LEO_SWITCHES].verified&&leo_photos_integrity_ready()==1;}
 '''),
-    (' return leo_equal(hash,leo_search_cdhash,20);\n', ' return leo_equal(hash,leo_search_cdhash,20)||leo_equal(hash,leo_switches_cdhash,20);\n'),
+    ('leo_equal(hash,leo_search_cdhash,20);\n', 'leo_equal(hash,leo_search_cdhash,20)||leo_equal(hash,leo_switches_cdhash,20);\n'),
     ('  if(i==LEO_SEARCH&&(error||', '  if(i>=LEO_SEARCH&&(error||'),
     ('expected=leo_search_sha256;exact=LEO_SEARCH_BYTES;}\n', 'expected=leo_search_sha256;exact=LEO_SEARCH_BYTES;}\n  else if(i==LEO_SWITCHES){expected=leo_switches_sha256;exact=LEO_SWITCHES_BYTES;}\n'),
     ('  if(error&&i==LEO_SEARCH&&!leo_revoked){printf("leo-search: another file (%d), not used\\n",error);',
