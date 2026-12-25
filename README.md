@@ -5,13 +5,13 @@
 <p align="center">
 <a href="README.md"><img src="https://img.shields.io/badge/English-0A84FF?style=for-the-badge" alt="English"></a>
 <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/%E4%B8%AD%E6%96%87-555555?style=for-the-badge" alt="中文"></a>
-<a href="https://www.youtube.com/@xiaohei1217"><img src="https://img.shields.io/badge/YouTube-%E5%B0%8F%E9%BB%91-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube: 小黑"></a>
+<a href="https://www.paypal.com/paypalme/heybi4637?country.x=MY&amp;locale.x=en_US"><img src="https://img.shields.io/badge/PayPal-Donate-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="PayPal"></a>
 </p>
 
 <p align="center">Drivers, boot and Wi-Fi work for the iOS 6.1.6 port to the HTC HD2 (Leo, Qualcomm QSD8250)<br>
 Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Garysss123</a></p>
 
-<h3 align="center">If you like this project, please subscribe to my YouTube channel: <a href="https://www.youtube.com/@xiaohei1217">小黑 (@xiaohei1217)</a></h3>
+<h3 align="center">If you like this project, you can support it with PayPal: <a href="https://www.paypal.com/paypalme/heybi4637?country.x=MY&amp;locale.x=en_US">paypal.me/heybi4637</a></h3>
 
 > **Work in progress**
 > The first package is out: [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25), with [install steps](#how-to-install).<br>

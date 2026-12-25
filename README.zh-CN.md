@@ -5,13 +5,13 @@
 <p align="center">
 <a href="README.md"><img src="https://img.shields.io/badge/English-555555?style=for-the-badge" alt="English"></a>
 <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/%E4%B8%AD%E6%96%87-0A84FF?style=for-the-badge" alt="中文"></a>
-<a href="https://www.youtube.com/@xiaohei1217"><img src="https://img.shields.io/badge/YouTube-%E5%B0%8F%E9%BB%91-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube：小黑"></a>
+<a href="https://www.paypal.com/paypalme/heybi4637?country.x=MY&amp;locale.x=en_US"><img src="https://img.shields.io/badge/PayPal-Donate-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="PayPal"></a>
 </p>
 
 <p align="center">让 2009 年的 HTC HD2（Leo，高通 QSD8250）运行 iOS 6.1.6：驱动、开机、Wi-Fi 的修复与优化<br>
 基于 <a href="https://github.com/Garysss123/xnu-hd2">Garysss123</a> 的原始移植</p>
 
-<h3 align="center">喜欢这个项目的话，欢迎订阅我的 YouTube 频道：<a href="https://www.youtube.com/@xiaohei1217">小黑（@xiaohei1217）</a></h3>
+<h3 align="center">喜欢这个项目的话，可以用 PayPal 支持：<a href="https://www.paypal.com/paypalme/heybi4637?country.x=MY&amp;locale.x=en_US">paypal.me/heybi4637</a></h3>
 
 > **开发中**
 > 第一个安装包已经发布：[2026 年 12 月 25 日的版本](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)，见[安装步骤](#怎样安装)。<br>
