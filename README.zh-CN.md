@@ -14,14 +14,14 @@
 <h3 align="center">喜欢这个项目的话，可以用 PayPal 支持：<a href="https://www.paypal.com/paypalme/heybi4637?country.x=MY&amp;locale.x=en_US">paypal.me/heybi4637</a></h3>
 
 > **开发中**
-> 第一个安装包已经发布：[2026 年 12 月 25 日的版本](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)，见[安装步骤](#怎样安装)。<br>
+> 最新的安装包：[2026.12.26 版](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26)，2026 年 12 月 25 日晚上发布，见[安装步骤](#怎样安装)。<br>
 > 手机还可能会死机：画面卡住，声音还在。请先看发布页里的已知问题。
 
 ## 进度
 
-2026 年 12 月 25 日晚上：**38 项里有 18 项在我们的手机上能用**，其余的还在做。
+2026 年 12 月 25 日晚上：**40 项里有 18 项在我们的手机上能用**，其余的还在做。
 
-<img src="images/progress-window.zh-CN.svg" width="100%" alt="38 项里 18 项能用；每项的百分比在图里">
+<img src="images/progress-window.zh-CN.svg" width="100%" alt="40 项里 18 项能用；每项的百分比在图里">
 
 100% 是在手机上确认过的。其他百分比是我们估计的进度。
 
@@ -43,7 +43,7 @@
 
 ## 怎样安装
 
-从 [2026 年 12 月 25 日的发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)下载 `HD2-iOS6-update-20261225.zip`。
+从 [2026.12.26 版的发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26)下载 `HD2-iOS6-update-20261226.zip`。
 
 需要准备：
 
@@ -63,7 +63,7 @@
 
 还原：在 MAGLDR 里选 `XNU6P` 就能启动旧版本。用 `python install.py G: --undo undo-….z` 可以还原系统镜像。
 
-详细步骤、已知问题和不能开机时怎么办，都写在[发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)。要自己准备的文件见[需要自己准备的文件](SUPPLY-FILES.zh-CN.md)。
+详细步骤、已知问题和不能开机时怎么办，都写在[发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26)。要自己准备的文件见[需要自己准备的文件](SUPPLY-FILES.zh-CN.md)。
 
 > 手机会把连上的 Wi-Fi 存进 SD 卡根目录的 `HD2WIFI.CFG`，把设置存进 `HD2SAVE.BIN`。前一个等于你的 Wi-Fi 密码，这两个文件都不要分享给别人。
 
