@@ -4,6 +4,25 @@
 
 The first package is the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
+## 25 December 2026, after the package
+
+None of the new parts below is in the package of 25 December.
+
+Confirmed on our phone:
+
+- Weather works. It does not find your place by itself yet.
+- Wi-Fi works well.
+- Faster Picture is smooth now. It still flickers a little when the phone is used quickly.
+- Safari works, but many websites do not load because they need newer encryption. A repair is being tested.
+- The proximity sensor sees near and far. No app uses it yet.
+
+New, passed in the emulator only:
+
+- Bluetooth pairing and Bluetooth sound, with short gaps in the music. On the phone pairing failed before; the repaired version is not on it yet.
+- A new version of the YouTube app with an upright picture and the page below it.
+
+In work: Voice Control, Camera, mobile data over 2G and 3G, calls and SMS, our own Maps and FM radio apps, screenshots in Photos, photos kept after a restart, Cydia.
+
 ## 25 December 2026
 
 **First package** ([release](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)): it updates a RUN55 card. It was tested in the emulator. Its kernel was built anew without our phone's address, Apple's USB number, Bluetooth firmware and keychain code, and has not run on a real phone yet. Bluetooth is not included.
