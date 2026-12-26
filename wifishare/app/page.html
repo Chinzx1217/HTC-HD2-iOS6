@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wi-Fi Share</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:rgba(0,0,0,0)}
+body{margin:0;font:17px "Helvetica Neue",Helvetica,"PingFang SC","PingFang TC","Hiragino Sans","Microsoft YaHei",Arial,sans-serif;color:#000;background:#c5ccd4;background-image:repeating-linear-gradient(90deg,#c5ccd4 0,#c5ccd4 5px,#cbd2d8 5px,#cbd2d8 7px);background-attachment:fixed;min-height:100vh}
+header{position:sticky;top:0;z-index:2;height:44px;line-height:43px;text-align:center;font-weight:bold;font-size:20px;color:#fff;text-shadow:0 -1px 0 rgba(0,0,0,.5);background:linear-gradient(#b0bccd,#889bb3 50%,#8195af 50%,#6d84a2);border-bottom:1px solid #2d3642;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+main{max-width:640px;margin:0 auto;padding:4px 10px 40px}
+h2{margin:18px 10px 7px;font-size:17px;color:#4c566c;text-shadow:0 1px 0 #fff}
+.g{background:#f7f7f7;border:1px solid #a9adb2;border-radius:10px;box-shadow:0 1px 0 rgba(255,255,255,.8);overflow:hidden}
+.g>*{display:block;width:100%;min-height:44px;padding:11px 12px;margin:0;border:0;border-top:1px solid #d3d4d6;background:none;font:inherit;text-align:left;color:inherit}
+.g>*:first-child{border-top:0}
+.g>[hidden]{display:none}
+button{cursor:pointer}
+.g>button,.g>label.pick{font-weight:bold;text-align:center;color:#324f85;cursor:pointer}
+.g>button:hover,.g>label.pick:hover{background:#eef1f7}
+.g>button:active,.g>label.pick:active{color:#fff;background:linear-gradient(#058cf5,#015de6)}
+.g>button:disabled{color:#999;background:none}
+:focus{outline:2px solid #3a75d8;outline-offset:-2px}
+.pick:focus-within{outline:2px solid #3a75d8;outline-offset:-2px}
+input.f{position:absolute;width:1px;height:1px;opacity:0}
+textarea{min-height:110px!important;resize:vertical;font-size:16px!important;border-radius:0}
+#code{text-align:center;font:bold 30px "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:10px;color:#385487;padding-left:22px}
+.sw{display:flex!important;align-items:center;justify-content:space-between;cursor:pointer}
+.sw input{width:22px;height:22px;margin:0 0 0 12px;flex:none}
+p.n{margin:7px 12px 0;font-size:14px;line-height:1.35;color:#4c566c;text-align:center;text-shadow:0 1px 0 #fff}
+.e{color:#a01616!important;font-weight:bold}
+.row{display:flex!important;align-items:center;gap:10px;font-size:15px}
+.row b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row span{color:#385487;text-align:right;max-width:60%}
+.row progress{width:90px;flex:none}
+#songs{padding:0;max-height:440px;overflow:auto}
+#songs label{display:flex;align-items:center;min-height:44px;padding:8px 12px;border-top:1px solid #d3d4d6;font-size:15px;cursor:pointer}
+#songs label:first-child{border-top:0}
+#songs b{flex:1;min-width:0;overflow-wrap:anywhere}
+#songs span{color:#385487;margin:0 12px;white-space:nowrap}
+#songs input{width:22px;height:22px;margin:0;flex:none}
+#songsdel:disabled{color:#999!important}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:4px;padding:4px}
+#grid button{border:0;padding:0;background:#dfe2e6;aspect-ratio:1;min-height:70px;overflow:hidden}
+#grid img{width:100%;height:100%;object-fit:cover;display:block}
+#big{position:fixed;inset:0;z-index:5;background:#000;display:flex;flex-direction:column}
+#big[hidden],#grid[hidden]{display:none}
+#big div{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 8px;background:linear-gradient(#555,#222 50%,#111 50%,#000)}
+#big a,#big button{color:#fff;font:bold 14px "Helvetica Neue",Helvetica,Arial,sans-serif;text-decoration:none;border:1px solid #000;border-radius:5px;padding:7px 12px;background:linear-gradient(#777,#333)}
+#hold{margin:0;padding:8px 12px;font-size:13px;text-align:center;color:#aaa}
+#big section{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;color:#ccc}
+#big img,#clipimg{max-width:100%;max-height:100%}
+#clipimg{display:block;margin:0 auto}
+#drop{position:fixed;inset:0;z-index:6;background:rgba(1,93,230,.75);color:#fff;font-size:26px;font-weight:bold;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#drop[hidden]{display:none}
+</style>
+</head>
+<body>
+<header data-t="title"></header>
+<main id="door">
+<h2 data-t="codeTitle"></h2>
+<form id="form" class="g"><input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" autofocus><button data-t="connect"></button></form>
+<p class="n" data-t="codeHint"></p>
+<p class="n e" id="doorsay" role="alert"></p>
+</main>
+<main id="in" hidden>
+<p class="n e" id="say" role="alert"></p>
+<h2 data-t="send"></h2>
+<div class="g" id="sendbox">
+<label class="pick"><span data-t="pickPhotos"></span><input class="f" id="fp" type="file" accept="image/*" multiple></label>
+<label class="pick"><span data-t="pickSongs"></span><input class="f" id="fs" type="file" accept=".mp3,.m4a,.aac,.wav,.caf,.aif,.aiff,.lrc,audio/*" multiple></label>
+<label class="sw"><span data-t="original"></span><input id="orig" type="checkbox"></label>
+</div>
+<p class="n" data-t="sendHint"></p>
+<p class="n" id="room"></p>
+<div class="g" id="queue" hidden style="margin-top:10px"></div>
+<h2 data-t="textTitle"></h2>
+<div class="g"><textarea id="text" data-p="textHere"></textarea><button id="textgo" data-t="textGo"></button></div>
+<p class="n" id="textsay" role="status"></p>
+<h2 data-t="clipTitle"></h2>
+<div class="g"><button id="clipget" data-t="clipGet"></button><textarea id="clip" readonly hidden></textarea><button id="clipcopy" data-t="copy" hidden></button><button id="clippic" data-t="clipPic" hidden></button><div id="clipbox" hidden><img id="clipimg" alt=""></div></div>
+<p class="n" id="clipsay" role="status"></p>
+<h2 data-t="songsTitle"></h2>
+<div class="g"><button id="songsget" data-t="songsGet"></button><div id="songs" hidden></div><button id="songsdel" data-t="del" class="e" hidden disabled></button></div>
+<p class="n" id="songsay" role="status"></p>
+<p class="n" id="songshint" data-t="songsHint" hidden></p>
+<h2 data-t="photosTitle"></h2>
+<div class="g"><button id="photosget" data-t="photosGet"></button><div id="grid" hidden></div><button id="more" data-t="more" hidden></button></div>
+<p class="n" id="photosay" role="status"></p>
+<p class="n" id="keep" style="margin-top:22px"></p>
+<p class="n" data-t="plain"></p>
+</main>
+<div id="big" hidden><div><button id="shut" data-t="close"></button><a id="save" data-t="savePic"></a></div><section id="bigpic"></section><p id="hold" data-t="hold"></p></div>
+<div id="drop" hidden data-t="dropHere"></div>
+<script>
+(function(){
+'use strict';
+var W={
+en:{title:'Wi-Fi Share',codeTitle:'Code',connect:'Connect',codeHint:'Type the 6 digits shown on the phone.',send:'Send to the Phone',pickPhotos:'Choose Pictures\u2026',pickSongs:'Choose Songs\u2026',original:'Send pictures in original size',
+sendHint:'Pictures go to Photos, songs to Music. You can also paste a picture into this page, or drop files on it. Large pictures are made smaller first; the date and place in them are lost then.',
+room:'Free on the phone: about {0} MB',textTitle:'Text for the Phone\u2019s Clipboard',textHere:'Type or paste text here',textGo:'Send to Clipboard',textOk:'The text is on the phone\u2019s clipboard.',textBig:'The text is too long. 64 KB is the most.',
+clipTitle:'The Phone\u2019s Clipboard',clipGet:'Show Clipboard',copy:'Copy',copied:'Copied.',copyHand:'This browser does not allow copying from here. The text is selected: copy it by hand.',clipPic:'Show the Picture on the Clipboard',clipNone:'There is no text on the clipboard.',
+songsTitle:'Songs on the Phone',songsGet:'Show Songs',songsNone:'No songs.',songsHint:'A song\u2019s .lrc file is deleted with it. Photos can only be deleted on the phone.',del:'Delete',delAsk1:'Delete 1 file?',delAsk:'Delete {0} files?',delDone:'Deleted: {0}',e_playing:'This song is playing. Stop it or play another one first.',photosTitle:'The Phone\u2019s Photos',photosGet:'Show Photos',more:'Show More',none:'No pictures.',count:'{0} pictures',close:'Close',savePic:'Save',loading:'Loading\u2026',hold:'If Save does nothing, hold the picture and choose Save.',
+keepRam:'Received pictures and songs are gone after the phone restarts. To keep songs, copy them with the HD2 songs tool on the PC.',plain:'The connection is not encrypted. Use it only on a Wi-Fi network you trust.',dropHere:'Drop files here',
+wait:'Waiting',making:'Making it smaller',busy:'Waiting for another transfer',saving:'Saving',done:'Done',
+e_code:'Wrong code. Tries left: {0}',e_wait:'Please wait {0} seconds, then try again.',e_locked:'Too many wrong codes. Tap New Code on the phone.',e_signin:'Signed out. Type the code that the phone shows now.',e_net:'The phone does not answer. Is Wi-Fi Share still open on it?',
+e_type:'This kind of file does not work',e_view:'This browser cannot open the picture',e_size:'Too large (at most {0} MB)',e_pixels:'Too many pixels for the phone',e_space:'Not enough space on the phone. A restart of the phone frees it.',e_photos:'Wi-Fi Share may not use Photos. Allow it on the phone in Settings > Privacy > Photos.',e_save:'The phone could not save it',e_gone:'Not there any more',e_name:'The name cannot be used',e_request:'Did not work'},
+'zh-Hans':{title:'Wi-Fi \u5206\u4eab',codeTitle:'\u5bc6\u7801',connect:'\u8fde\u63a5',codeHint:'\u8f93\u5165\u624b\u673a\u4e0a\u663e\u793a\u7684 6 \u4f4d\u6570\u5b57\u3002',send:'\u53d1\u9001\u5230\u624b\u673a',pickPhotos:'\u9009\u62e9\u56fe\u7247\u2026',pickSongs:'\u9009\u62e9\u6b4c\u66f2\u2026',original:'\u6309\u539f\u59cb\u5927\u5c0f\u53d1\u9001\u56fe\u7247',
+sendHint:'图片存到“照片”，歌曲存到“音乐”。也可以把图片粘贴到这个网页，或把文件拖进来。大图片会先缩小，图片里的日期和地点会丢失。',
+room:'手机可用空间：约 {0} MB',textTitle:'发送文字到手机剪贴板',textHere:'在这里输入或粘贴文字',textGo:'发送到剪贴板',textOk:'文字已放到手机的剪贴板。',textBig:'文字太长，最多 64 KB。',
+clipTitle:'手机的剪贴板',clipGet:'显示剪贴板',copy:'复制',copied:'已复制。',copyHand:'这个浏览器不允许从这里复制。文字已选中，请手动复制。',clipPic:'显示剪贴板里的图片',clipNone:'剪贴板里没有文字。',
+songsTitle:'手机里的歌曲',songsGet:'显示歌曲',songsNone:'没有歌曲。',songsHint:'删除歌曲时，同名的 .lrc 歌词也会删除。照片只能在手机上删除。',del:'删除',delAsk1:'要删除 1 个文件吗？',delAsk:'要删除 {0} 个文件吗？',delDone:'已删除：{0}',e_playing:'这首歌正在播放。请先停止，或播放另一首。',photosTitle:'手机的照片',photosGet:'显示照片',more:'显示更多',none:'没有图片。',count:'{0} 张图片',close:'关闭',savePic:'保存',loading:'正在载入…',hold:'如果点“保存”没有反应，请按住图片再选择保存。',
+keepRam:'收到的图片和歌曲在手机重新启动后会消失。要保留歌曲，请用电脑上的 HD2 歌曲工具复制。',plain:'连接没有加密，请只在信任的 Wi-Fi 网络上使用。',dropHere:'把文件放到这里',
+wait:'等待中',making:'正在缩小',busy:'正在等待另一个传送',saving:'正在保存',done:'完成',
+e_code:'密码不对，还可以试 {0} 次',e_wait:'请等 {0} 秒再试。',e_locked:'密码错误次数太多。请在手机上点“新密码”。',e_signin:'连接已结束。请输入手机现在显示的密码。',e_net:'手机没有回应。手机上的“Wi-Fi 分享”还开着吗？',
+e_type:'不支持这种文件',e_view:'这个浏览器打不开这张图片',e_size:'太大（最多 {0} MB）',e_pixels:'像素太多，手机处理不了',e_space:'手机空间不够。重新启动手机可以腾出空间。',e_photos:'“Wi-Fi 分享”不能使用照片。请在手机的“设置 > 隐私 > 照片”中允许。',e_save:'手机没能保存',e_gone:'已经不存在',e_name:'不能使用这个名称',e_request:'没有成功'},
+'zh-Hant':{title:'Wi-Fi 分享',codeTitle:'密碼',connect:'連線',codeHint:'輸入手機上顯示的 6 位數字。',send:'傳送到手機',pickPhotos:'選擇圖片…',pickSongs:'選擇歌曲…',original:'以原始大小傳送圖片',
+sendHint:'圖片存到「照片」，歌曲存到「音樂」。也可以把圖片貼到這個網頁，或把檔案拖進來。大圖片會先縮小，圖片裡的日期和地點會遺失。',
+room:'手機可用空間：約 {0} MB',textTitle:'傳送文字到手機剪貼板',textHere:'在這裡輸入或貼上文字',textGo:'傳送到剪貼板',textOk:'文字已放到手機的剪貼板。',textBig:'文字太長，最多 64 KB。',
+clipTitle:'手機的剪貼板',clipGet:'顯示剪貼板',copy:'拷貝',copied:'已拷貝。',copyHand:'這個瀏覽器不允許從這裡拷貝。文字已選取，請手動拷貝。',clipPic:'顯示剪貼板裡的圖片',clipNone:'剪貼板裡沒有文字。',
+songsTitle:'手機裡的歌曲',songsGet:'顯示歌曲',songsNone:'沒有歌曲。',songsHint:'刪除歌曲時，同名的 .lrc 歌詞也會刪除。照片只能在手機上刪除。',del:'刪除',delAsk1:'要刪除 1 個檔案嗎？',delAsk:'要刪除 {0} 個檔案嗎？',delDone:'已刪除：{0}',e_playing:'這首歌正在播放。請先停止，或播放另一首。',photosTitle:'手機的照片',photosGet:'顯示照片',more:'顯示更多',none:'沒有圖片。',count:'{0} 張圖片',close:'關閉',savePic:'儲存',loading:'正在載入…',hold:'如果點「儲存」沒有反應，請按住圖片再選擇儲存。',
+keepRam:'收到的圖片和歌曲在手機重新啟動後會消失。要保留歌曲，請用電腦上的 HD2 歌曲工具拷貝。',plain:'連線沒有加密，請只在信任的 Wi-Fi 網路上使用。',dropHere:'把檔案放到這裡',
+wait:'等待中',making:'正在縮小',busy:'正在等待另一個傳送',saving:'正在儲存',done:'完成',
+e_code:'密碼不對，還可以試 {0} 次',e_wait:'請等 {0} 秒再試。',e_locked:'密碼錯誤次數太多。請在手機上點「新密碼」。',e_signin:'連線已結束。請輸入手機現在顯示的密碼。',e_net:'手機沒有回應。手機上的「Wi-Fi 分享」還開著嗎？',
+e_type:'不支援這種檔案',e_view:'這個瀏覽器打不開這張圖片',e_size:'太大（最多 {0} MB）',e_pixels:'像素太多，手機處理不了',e_space:'手機空間不夠。重新啟動手機可以騰出空間。',e_photos:'「Wi-Fi 分享」不能使用照片。請在手機的「設定 > 隱私 > 照片」中允許。',e_save:'手機無法儲存',e_gone:'已經不存在',e_name:'不能使用這個名稱',e_request:'沒有成功'},
+ja:{title:'Wi-Fi共有',codeTitle:'コード',connect:'接続',codeHint:'電話に表示されている6桁の数字を入力してください。',send:'電話に送る',pickPhotos:'写真を選択…',pickSongs:'曲を選択…',original:'写真を元のサイズで送る',
+sendHint:'写真は「写真」に、曲は「ミュージック」に保存されます。このページに画像をペースト、またはファイルをドロップすることもできます。大きな写真は先に縮小され、日付と場所の情報はなくなります。',
+room:'電話の空き容量：約{0} MB',textTitle:'電話のクリップボードに送る文字',textHere:'ここに文字を入力またはペースト',textGo:'クリップボードに送る',textOk:'文字を電話のクリップボードに入れました。',textBig:'文字が長すぎます。64 KBまでです。',
+clipTitle:'電話のクリップボード',clipGet:'クリップボードを表示',copy:'コピー',copied:'コピーしました。',copyHand:'このブラウザではここからコピーできません。文字を選択したので、手動でコピーしてください。',clipPic:'クリップボードの画像を表示',clipNone:'クリップボードに文字はありません。',
+songsTitle:'電話の曲',songsGet:'曲を表示',songsNone:'曲はありません。',songsHint:'曲を削除すると、同じ名前の.lrcファイルも削除されます。写真は電話でだけ削除できます。',del:'削除',delAsk1:'1個のファイルを削除しますか？',delAsk:'{0}個のファイルを削除しますか？',delDone:'削除しました：{0}',e_playing:'この曲は再生中です。停止するか、別の曲を再生してください。',photosTitle:'電話の写真',photosGet:'写真を表示',more:'さらに表示',none:'写真はありません。',count:'写真{0}枚',close:'閉じる',savePic:'保存',loading:'読み込み中…',hold:'「保存」が動かないときは、画像を長押しして保存を選んでください。',
+keepRam:'受け取った写真と曲は、電話を再起動すると消えます。曲を残すには、パソコンのHD2曲ツールでコピーしてください。',plain:'接続は暗号化されません。信頼できるWi-Fiネットワークでだけ使ってください。',dropHere:'ここにファイルをドロップ',
+wait:'待機中',making:'縮小中',busy:'ほかの転送を待っています',saving:'保存中',done:'完了',
+e_code:'コードが違います。残り{0}回',e_wait:'{0}秒待ってからもう一度試してください。',e_locked:'コードの間違いが多すぎます。電話で「新しいコード」をタップしてください。',e_signin:'接続が終了しました。電話に今表示されているコードを入力してください。',e_net:'電話が応答しません。電話で「Wi-Fi共有」は開いていますか？',
+e_type:'この種類のファイルは使えません',e_view:'このブラウザではこの画像を開けません',e_size:'大きすぎます（最大{0} MB）',e_pixels:'画素数が多すぎます',e_space:'電話の空き容量が足りません。電話を再起動すると空きます。',e_photos:'「Wi-Fi共有」は写真を使えません。電話の「設定 > プライバシー > 写真」で許可してください。',e_save:'電話に保存できませんでした',e_gone:'もうありません',e_name:'この名前は使えません',e_request:'できませんでした'}};
+
+function $(i){return document.getElementById(i)}
+var langs=(navigator.languages&&navigator.languages.length?[].slice.call(navigator.languages):[navigator.language||'en']),lang='en',i;
+for(i=0;i<langs.length;i++){
+  var l=String(langs[i]).toLowerCase();
+  if(l.indexOf('zh')===0){lang=/hant|tw|hk|mo/.test(l)?'zh-Hant':'zh-Hans';break}
+  if(l.indexOf('ja')===0){lang='ja';break}
+  if(l.indexOf('en')===0)break;
+}
+function T(k,a){return (W[lang][k]||k).replace('{0}',a)}
+document.documentElement.lang=lang;
+document.title=T('title');
+[].forEach.call(document.querySelectorAll('[data-t]'),function(e){e.textContent=T(e.getAttribute('data-t'))});
+[].forEach.call(document.querySelectorAll('[data-p]'),function(e){e.placeholder=T(e.getAttribute('data-p'))});
+$('code').setAttribute('aria-label',T('codeTitle'));$('clip').setAttribute('aria-label',T('clipTitle'));
+
+var token='',S={},NOTE={};
+function why(r,kind){
+  var e=r&&r.error;
+  if(e==='code')return T('e_code',r.left);
+  if(e==='wait')return T('e_wait',r.wait);
+  if(e==='size')return T('e_size',Math.floor((kind==='song'?S.songMax:S.photoMax)/1048576)||'?');
+  return W[lang]['e_'+e]?T('e_'+e):T('e_request');
+}
+// done(status, answer): status 0 = nothing came back
+function call(method,path,body,done,o){
+  o=o||{};
+  var x=new XMLHttpRequest();
+  x.open(method,path);
+  if(o.blob)x.responseType='blob';
+  if(token)x.setRequestHeader('X-Share',token);
+  if(body!==null&&body!==undefined)x.setRequestHeader('Content-Type','application/octet-stream');
+  if(o.progress&&x.upload)x.upload.onprogress=function(e){if(e.lengthComputable)o.progress(e.loaded/e.total)};
+  x.timeout=o.long?0:30000;
+  var over=false;
+  function end(s,r){
+    if(over)return;
+    over=true;
+    if(s===401&&token){leave(T('e_signin'));}
+    done(s,r);
+  }
+  x.onload=function(){
+    if(o.blob&&x.status===200){end(200,x.response);return}
+    if(o.blob){end(x.status,{error:x.status===403?'photos':x.status===413?'pixels':x.status===404?'gone':x.status===401?'signin':'request'});return}
+    var r={};
+    try{r=JSON.parse(x.responseText)}catch(e){}
+    end(x.status,r);
+  };
+  x.onerror=x.ontimeout=function(){end(0,{error:'net'})};
+  x.send(body===undefined?null:body);
+}
+function leave(t){token='';$('in').hidden=true;$('door').hidden=false;$('big').hidden=true;$('doorsay').textContent=t;$('code').value='';$('code').focus()}
+
+$('form').onsubmit=function(e){
+  e.preventDefault();
+  var c=$('code').value.replace(/[\uff10-\uff19]/g,function(d){return String.fromCharCode(d.charCodeAt(0)-0xfee0)}).replace(/\D/g,'');
+  if(c.length!==6){$('doorsay').textContent=T('codeHint');return}
+  call('POST','/api/login',c,function(s,r){
+    if(s!==200){$('doorsay').textContent=why(r);$('code').select();return}
+    token=r.token;
+    $('door').hidden=true;$('in').hidden=false;$('doorsay').textContent='';
+    look();
+  });
+};
+$('code').oninput=function(){if(/^\d{6}$/.test(this.value))$('form').querySelector('button').click()};
+
+function look(done){
+  if(!token)return;
+  call('GET','/api/state',null,function(s,r){
+    if(s===200){
+      S=r;
+      $('say').textContent=r.photos?'':T('e_photos');
+      $('room').textContent=T('room',Math.floor(r.space/1048576));
+      $('keep').textContent=r.stays?'':T('keepRam');
+    }else if(!s)$('say').textContent=T('e_net');
+    if(done)done(s);
+  });
+}
+setInterval(function(){if(!working)look()},20000);
+
+// ---- sending files, one after the other ----
+var queue=[],working=false,upright=null;
+// Does this browser turn a picture as its camera note says when it draws it? A 2 x 1 picture marked "turned" tells.
+(function(){
+  var t=new Image();
+  t.onload=function(){upright=t.width===1};
+  t.onerror=function(){upright=false};
+  t.src='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAFA3PEY8MlBGQUZaVVBfeMiCeG5uePWvuZHI////////////////////////////////////////////////////2wBDAVVaWnhpeOuCguv/////////////////////////////////////////////////////////////////////////wAARCAABAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJgA/9k=';
+})();
+function add(files,kind){
+  [].forEach.call(files,function(f){
+    var k=kind||(/^image\//.test(f.type)||/\.(jpe?g|png|gif|webp|heic|heif|bmp|avif)$/i.test(f.name)?'photo':'song');
+    var row=document.createElement('div'),b=document.createElement('b'),p=document.createElement('progress'),s=document.createElement('span');
+    row.className='row';b.textContent=f.name||'picture';p.max=1;p.value=0;p.hidden=true;s.textContent=T('wait');
+    row.appendChild(b);row.appendChild(p);row.appendChild(s);
+    $('queue').hidden=false;$('queue').appendChild(row);
+    queue.push({f:f,kind:k,name:f.name||'picture.png',bar:p,say:function(t,bad){s.textContent=t;s.className=bad?'e':''}});
+  });
+  work();
+}
+function work(){
+  if(working)return;
+  var j=queue.shift();
+  if(!j)return;
+  working=true;
+  ready(j,function(blob,err){
+    if(err){finish(j,err,true);return}
+    first(blob,function(head){
+      if(!head){finish(j,T('e_type'),true);return}
+      begin(j,blob,head,0);
+    });
+  });
+}
+function finish(j,text,bad){j.bar.hidden=true;j.say(text,bad);working=false;if(queue.length)work();else look()}
+function begin(j,blob,head,tries){
+  call('POST','/api/begin?kind='+j.kind+'&size='+blob.size+'&head='+head+'&name='+encodeURIComponent(j.name.slice(-150)),'',function(s,r){
+    if(s===409&&r.error==='busy'&&tries<200){j.say(T('busy'));setTimeout(function(){begin(j,blob,head,tries+1)},1500);return}
+    if(s!==200){finish(j,why(r,j.kind),true);return}
+    j.bar.hidden=false;j.say('');
+    call('POST','/api/put?up='+r.up,blob,function(s,r){finish(j,s===200?T('done')+' \u2713':why(r,j.kind),s!==200)},
+      {long:1,progress:function(p){j.bar.value=p;j.say(p<1?Math.floor(p*100)+' %':T('saving'))}});
+  });
+}
+function first(blob,done){
+  var r=new FileReader();
+  r.onload=function(){var a=new Uint8Array(r.result),t='';for(var i=0;i<a.length;i++)t+=(a[i]<16?'0':'')+a[i].toString(16);done(t.length===24&&t)};
+  r.onerror=function(){done('')};
+  r.readAsArrayBuffer((blob.slice||blob.webkitSlice).call(blob,0,12));
+}
+// Pictures the phone can take as they are stay as they are; the others become a JPEG of at most 2048 pixels.
+function ready(j,done){
+  if(j.kind!=='photo'){done(j.f.size>(S.songMax||0)?null:j.f,j.f.size>(S.songMax||0)?why({error:'size'},'song'):null);return}
+  first(j.f,function(h){
+    var known=h&&(/^ffd8ff/.test(h)||/^89504e47/.test(h)||/^47494638/.test(h)),url=URL.createObjectURL(j.f),m=new Image();
+    if($('orig').checked&&known){URL.revokeObjectURL(url);done(j.f);return}
+    m.onerror=function(){URL.revokeObjectURL(url);if(known&&j.f.size<=S.photoMax)done(j.f);else done(null,T('e_view'))};
+    m.onload=function(){
+      var w=m.naturalWidth,h2=m.naturalHeight,k=Math.min(1,2048/Math.max(w,h2));
+      if((known&&j.f.size<1500000&&w*h2<3000000)||(known&&/^ffd8/.test(h)&&upright===false)){URL.revokeObjectURL(url);done(j.f);return}
+      j.say(T('making'));
+      setTimeout(function(){
+        var c=document.createElement('canvas');
+        c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h2*k));
+        var g=c.getContext('2d');
+        g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+        try{g.imageSmoothingQuality='high';g.drawImage(m,0,0,c.width,c.height)}catch(e){}
+        URL.revokeObjectURL(url);
+        j.name=j.name.replace(/\.[^.]*$/,'')+'.jpg';
+        function out(b){c.width=c.height=0;if(b)done(b);else done(null,T('e_view'))}
+        if(c.toBlob)c.toBlob(out,'image/jpeg',.88);
+        else{var a=atob(c.toDataURL('image/jpeg',.88).split(',')[1]),u=new Uint8Array(a.length);for(var i=0;i<a.length;i++)u[i]=a.charCodeAt(i);out(new Blob([u],{type:'image/jpeg'}))}
+      },30);
+    };
+    m.src=url;
+  });
+}
+$('fp').onchange=function(){add(this.files,'photo');this.value=''};
+$('fs').onchange=function(){add(this.files,'song');this.value=''};
+document.addEventListener('paste',function(e){
+  var d=e.clipboardData,f=[],i;
+  if(!token||!d)return;
+  if(d.files&&d.files.length)f=[].slice.call(d.files);
+  else if(d.items)for(i=0;i<d.items.length;i++)if(d.items[i].kind==='file'){var x=d.items[i].getAsFile();if(x)f.push(x)}
+  f=f.filter(function(x){return /^image\//.test(x.type)});
+  if(f.length){e.preventDefault();add(f,'photo');$('queue').scrollIntoView({block:'nearest'})}
+});
+var over=0;
+function files(e){var t=e.dataTransfer&&e.dataTransfer.types;return token&&t&&[].indexOf.call(t,'Files')>=0}
+document.addEventListener('dragover',function(e){if(!files(e))return;e.preventDefault();$('drop').hidden=false;clearTimeout(over);over=setTimeout(function(){$('drop').hidden=true},300)});
+document.addEventListener('drop',function(e){if(!files(e))return;e.preventDefault();$('drop').hidden=true;add(e.dataTransfer.files)});
+
+// ---- text ----
+$('textgo').onclick=function(){
+  var t=$('text').value,say=$('textsay');
+  if(!t){$('text').focus();return}
+  var b=new Blob([t],{type:'text/plain'});
+  if(b.size>65536){say.textContent=T('textBig');return}
+  call('POST','/api/text',b,function(s,r){say.textContent=s===200?T('textOk'):why(r)});
+};
+$('clipget').onclick=function(){
+  $('clipsay').textContent=T('loading');
+  call('GET','/api/text',null,function(s,r){
+    var has=s===200&&r.text;
+    $('clipsay').textContent=s!==200?why(r):has||r.picture?'':T('clipNone');
+    $('clip').value=has?r.text:'';
+    $('clip').hidden=$('clipcopy').hidden=!has;
+    $('clippic').hidden=!(s===200&&r.picture);
+    $('clipbox').hidden=true;
+  });
+};
+// A page without https gets no clipboard of its own from most browsers: the old copy command, and if that fails the text stays selected.
+$('clipcopy').onclick=function(){
+  var c=$('clip'),ok=false;
+  c.focus();c.select();
+  try{c.setSelectionRange(0,c.value.length);ok=document.execCommand('copy')}catch(e){}
+  $('clipsay').textContent=T(ok?'copied':'copyHand');
+};
+$('clippic').onclick=function(){
+  $('clipsay').textContent=T('loading');
+  call('GET','/api/picture',null,function(s,r){
+    if(s!==200){$('clipsay').textContent=why(r);return}
+    $('clipsay').textContent='';
+    $('clipimg').src=URL.createObjectURL(r);
+    $('clipbox').hidden=false;
+    $('clipimg').onclick=function(){show(r,'clipboard.'+(/png/.test(r.type)?'png':'jpg'))};
+  },{blob:1,long:1});
+};
+
+// ---- the phone's songs: list, tick, delete ----
+var songs=[],deleting=false;
+function base(n){return n.replace(/\.[^.]*$/,'')}
+function words(n){return /\.lrc$/i.test(n)}
+function sure(){
+  var on=songs.filter(function(x){return x.box.checked});
+  $('songsdel').disabled=!on.length||deleting;
+  $('songsdel').textContent=T('del')+(on.length?' ('+on.length+')':'');
+  return on;
+}
+function songList(say){
+  $('songsay').textContent=T('loading');
+  call('GET','/api/songs',null,function(s,r){
+    if(s!==200){$('songsay').textContent=why(r);return}
+    songs=[];$('songs').textContent='';
+    r.songs.forEach(function(x){
+      var l=document.createElement('label'),b=document.createElement('b'),z=document.createElement('span'),i=document.createElement('input');
+      i.type='checkbox';i.onchange=sure;b.textContent=x.name;
+      z.textContent=x.size<1048576?Math.ceil(x.size/1024)+' KB':(x.size/1048576).toFixed(1)+' MB';
+      l.appendChild(b);l.appendChild(z);l.appendChild(i);$('songs').appendChild(l);
+      songs.push({name:x.name,box:i});
+    });
+    $('songs').hidden=$('songsdel').hidden=$('songshint').hidden=!songs.length;
+    $('songsay').textContent=say||(songs.length?'':T('songsNone'));
+    sure();
+  });
+}
+$('songsget').onclick=function(){if(!deleting)songList()};
+$('songsdel').onclick=function(){
+  var on=sure(),todo,all,bad='';
+  if(!on.length||deleting)return;
+  // what the question counts: the words that go with their song too, unless another song of that name stays
+  all=songs.filter(function(x){
+    if(x.box.checked)return true;
+    var same=songs.filter(function(y){return !words(y.name)&&base(y.name)===base(x.name)});
+    return words(x.name)&&same.length&&same.every(function(y){return y.box.checked});
+  }).length;
+  if(!confirm(all===1?T('delAsk1'):T('delAsk',all)))return;
+  deleting=true;sure();
+  todo=on;
+  (function next(){
+    var x=todo.shift();
+    if(!x||!token){deleting=false;if(token){songList(bad||T('delDone',all));look()}return}
+    $('songsay').textContent=x.name;
+    call('POST','/api/delete',x.name,function(s,r){
+      if(s!==200&&s!==404)bad=x.name+': '+why(r);
+      if(!s)todo=[];
+      next();
+    });
+  })();
+};
+
+// ---- the phone's photos ----
+var shown=0,round=0;
+function page(){
+  $('photosay').textContent=T('loading');
+  $('more').disabled=true;
+  var mine=round;
+  call('GET','/api/photos?from='+shown,null,function(s,r){
+    if(mine!==round)return;
+    $('more').disabled=false;
+    if(s!==200){$('photosay').textContent=why(r);return}
+    $('photosay').textContent=r.count?T('count',r.count):T('none');
+    var todo=[];
+    r.photos.forEach(function(p){
+      var b=document.createElement('button'),m=new Image();
+      b.type='button';b.setAttribute('aria-label',p.id.slice(9));m.alt='';
+      b.onclick=function(){big(p.id)};
+      $('grid').appendChild(b);
+      todo.push({id:p.id,b:b,m:m});
+    });
+    shown+=r.photos.length;
+    $('grid').hidden=!shown;
+    $('more').hidden=shown>=r.count||!r.photos.length;
+    // small pictures one after the other: the phone makes each when it is asked for
+    (function next(){
+      var t=todo.shift();
+      if(!t||mine!==round||!token)return;
+      call('GET','/api/thumb?id='+encodeURIComponent(t.id),null,function(s,r){
+        if(s===200){t.m.src=URL.createObjectURL(r);t.b.appendChild(t.m)}
+        next();
+      },{blob:1});
+    })();
+  });
+}
+$('photosget').onclick=function(){round++;shown=0;$('grid').textContent='';$('grid').hidden=$('more').hidden=true;page()};
+$('more').onclick=page;
+var url='';
+function show(blob,name){
+  if(url)URL.revokeObjectURL(url);
+  url=URL.createObjectURL(blob);
+  var m=new Image();
+  m.alt=name;m.src=url;
+  $('bigpic').textContent='';$('bigpic').appendChild(m);
+  $('save').href=url;$('save').download=name;$('save').hidden=false;
+  $('big').hidden=false;$('shut').focus();
+}
+function big(id){
+  $('bigpic').textContent=T('loading');$('save').hidden=true;$('big').hidden=false;$('shut').focus();
+  call('GET','/api/photo?id='+encodeURIComponent(id),null,function(s,r){
+    if($('big').hidden)return;
+    if(s===200)show(r,id.slice(9));else $('bigpic').textContent=why(r);
+  },{blob:1,long:1});
+}
+$('shut').onclick=function(){$('big').hidden=true;$('bigpic').textContent=''};
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('big').hidden)$('shut').click()});
+})();
+</script>
+</body>
+</html>
