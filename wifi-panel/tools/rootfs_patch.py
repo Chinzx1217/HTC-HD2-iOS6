@@ -182,8 +182,34 @@ def qemu_running():
     return 'qemu-system' in out.lower()
 
 
+STORAGE = 'HD2DATA.BIN'
+STORAGE_STOP = ("""STOP: ios6\\HD2DATA.BIN (permanent storage) is on this card, so ROOTFS.HFS must not be written any more:
+the phone would drop the storage, or mix old and new parts of the file system. Nothing was written by this step.
+Songs: music\\card_songs.py. Cydia: cydia\\tools\\card_cydia.py. Both write into the storage (persist.open_view).
+Or take the storage off first: cydia\\tools\\persist.py remove. That deletes everything the phone kept in it.""")
+
+
+def storage_there(target, inner=None):
+    """True when TARGET (or INNER in a disk image) is a ROOTFS.HFS with the permanent storage HD2DATA.BIN beside it."""
+    folder, name = os.path.split((inner or os.path.abspath(target)).replace('\\', '/'))
+    if name.upper() != 'ROOTFS.HFS':
+        return False
+    try:
+        if inner:
+            import fatfile
+            fatfile.FatFile(target, folder + '/' + STORAGE).close()
+        else:
+            os.stat(folder + '/' + STORAGE)             # not os.path.exists: a read error must not count as "no"
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def open_target(target, inner, writable):
-    """ROOTFS.HFS as a seekable object: a plain file, or INNER inside a FAT32 disk image."""
+    """ROOTFS.HFS as a seekable object: a plain file, or INNER inside a FAT32 disk image.
+    Refuses to open it for writing while the permanent storage is on the card."""
+    if writable and storage_there(target, inner):
+        raise SystemExit(STORAGE_STOP)
     if inner:
         import fatfile
         f = fatfile.FatFile(target, inner, writable)

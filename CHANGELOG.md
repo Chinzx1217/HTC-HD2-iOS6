@@ -6,6 +6,13 @@ The newest package is [version 2026.12.26](https://github.com/Chinzx1217/HTC-HD2
 
 The first package is the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
+## 26 December 2026, evening: Mobile Data page
+
+The Mobile Data settings add-on updates five files. The Carriers page uses the kernel search interface when available. B17 shows its availability. Network type is saved only.
+
+- Mobile Data now works like on an ordinary phone: a list of access points with a tick at the one in use, add, edit and delete, and Network Type (3G/2G, 3G only, 2G only). U Mobile, Celcom and Digi are there to start with; an APN saved earlier is kept.
+- **Stored only, the phone does not use them yet:** Network Type, Proxy, Port, Server, MMSC, MMS proxy, MMS port, MCC, MNC, authentication type and APN type. APN protocol is always IPv4. A saved password is not used after a restart.
+
 ## 26 December 2026, evening: SIM
 
 Source only (`cell/safe2`). It is switched off in the package.
