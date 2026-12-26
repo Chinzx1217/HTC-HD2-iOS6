@@ -1,0 +1,21 @@
+--- a/osfmk/arm/loose_ends.c
++++ b/osfmk/arm/loose_ends.c
+@@ -436,12 +436,12 @@
+     /*
+      * If it's a kernel copy, use ovbcopy. 
+      */
+-    if (!(which & (cppvKmap | cppvPsrc)))
+-        copyout(src64, snk64, size);
+-    else if (!(which & (cppvKmap | cppvPsrc)))
+-        copyin(src64, snk64, size);
+-    else
+-        bcopy(src64, snk64, size);
++    if (!bothphys && !(which & cppvKmap)) {
++        if (which & cppvPsrc)
++            return copyout((const void *)(uintptr_t)src64, snk64, size) ? KERN_FAILURE : KERN_SUCCESS;
++        return copyin(src64, (void *)(uintptr_t)snk64, size) ? KERN_FAILURE : KERN_SUCCESS;
++    }
++    bcopy((const void *)(uintptr_t)src64, (void *)(uintptr_t)snk64, size);
+ 
+     return KERN_SUCCESS;
+ }
