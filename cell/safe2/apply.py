@@ -89,6 +89,8 @@ EDITS = [
     ('  IOSleep(50);\n }\n if(modem_reset()){\n  atStep=99;', '  IOSleep(10);\n }\n trace_end();\n if(modem_reset()){\n  atStep=99;'),
     ('  IOSleep(500);modem_why();return;\n', '  IOSleep(500);modem_why();why_text("radio log (item 336)",336,2000);why_text("trace log (item 409)",409,2000);return;\n'),
     (' if(modemStop||r==AT_TIMEOUT||r==AT_CHANNEL||!chan_is_open(&chAt)){modem_say("step %u: not passed (%s), no RESET so far\\n",n,modemStop?"stopped":"no answer");return;}\n',
+     ' /* Step 6 with the radio off: the SIM has no power, the modem answers +CME ERROR (phone, 26 Dec). That is an answer, not a fault. */\n'
+     ' if(n==6U&&r==AT_CME){modem_say("step 6: the SIM cannot be read while the radio is off, the modem answered properly\\n");r=AT_OK;}\n'
      ' if(modemStop||r!=AT_OK||!chan_is_open(&chAt)){modem_say("step %u: not passed (%s), no RESET so far\\n",n,modemStop?"stopped":r==AT_OK?"DS closed":at_why(r));return;}\n'),
     ('else if(modemSeconds)modem_why();else modem_channels();', 'else if(modemSeconds==2U){modem_channels();(void)modem_look(true);}else if(modemSeconds)modem_why();else modem_channels();'),
     ('"Locked. First `modem why`, then one at a time `modem step 1` to `modem step 6`; stop at the first RESET\\n"', '"Locked. `modem look` only reads. With leo_modem2=1: one at a time `modem step 1` to `modem step 6`; stop at the first RESET\\n"'),

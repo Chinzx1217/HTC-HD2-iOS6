@@ -6,6 +6,14 @@ The newest package is [version 2026.12.26](https://github.com/Chinzx1217/HTC-HD2
 
 The first package is the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
+## 26 December 2026, evening: SIM
+
+Source only (`cell/safe2`). It is switched off in the package.
+
+- Seen on our phone: the modem stayed up through all six test steps with `AT@BRIC=0` sent before the first `AT+CFUN`. The radio went on and the SIM was read ("present, ready"), with a signal of about -80 dBm.
+- **Calls, SMS and data do not work yet.** The network refused the registration ("denied"). The cause is not known; another operator's SIM has not been tried.
+- Changed: step 6 now also passes when the modem answers that the SIM cannot be read. With the radio off the SIM has no power, so the step could not pass before.
+
 ## 25 December 2026, evening
 
 None of this is in the package of 25 December.
