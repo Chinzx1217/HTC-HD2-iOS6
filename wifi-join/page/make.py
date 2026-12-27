@@ -60,6 +60,7 @@ for name, edits in EDITS.items():
         assert text.count(a) == 1, a
         text = text.replace(a, b)
     (HERE / 'made' / name).write_text(text, encoding='utf-8', newline='\n')
+(HERE / 'made' / 'HD2WiFiController.m').write_bytes((W / 'wifi-multi' / 'HD2WiFiController.m').read_bytes())
 make = MAKE.read_text(encoding='utf-8')
 for a, b in (("HERE = Path(__file__).resolve().parent\nW = HERE.parents[1]\n", 'HERE, W = Path(%r), Path(%r)\n' % (str(HERE), str(W))),
              ("(OUT / 'made' if x.startswith('hd2wifi_transport') else src)", "(OUT / 'made' if (OUT / 'made' / x).is_file() else src)")):
