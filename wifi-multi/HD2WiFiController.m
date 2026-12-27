@@ -31,6 +31,7 @@
 #define HD2_POLL_SECONDS 1.0
 static NSString *const HD2ProfilesDomain = @"org.htcleo.wifi.profiles";
 static NSString *const HD2SavedRow = @"hd2.saved.row";
+static NSString *const HD2SavedListRow = @"hd2.saved.list";
 static NSArray *HD2Profiles(void) {
  id stored = [(id)CFPreferencesCopyAppValue(CFSTR("Networks"), (CFStringRef)HD2ProfilesDomain) autorelease];
  return [stored isKindOfClass:[NSArray class]] ? stored : [NSArray array];
@@ -63,6 +64,7 @@ static void HD2Remember(NSDictionary *record) {
 	int _hd2PowerTicks;
 	/* join in progress (from the tap until joined / failed) */
 	BOOL _hd2JoinPending, _hd2JoinStarted;
+    BOOL _hd2ShowSaved;
 	int _hd2JoinTicks;
 	hd2wifi_network _hd2JoinTarget;  /* kept after the join: the only source for a hidden network's row */
 	/* network waiting for its password sheet */
@@ -154,7 +156,7 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 - (unsigned)hd2Signature {
 	unsigned h = 2166136261u;
 #define HD2_MIX(v) (h = (h ^ (unsigned)(v)) * 16777619u)
-	HD2_MIX(_hd2Status.available); HD2_MIX([self hd2PowerShown]); HD2_MIX(_hd2Count); HD2_MIX([HD2Profiles() count]);
+	HD2_MIX(_hd2Status.available); HD2_MIX([self hd2PowerShown]); HD2_MIX(_hd2Count); HD2_MIX([HD2Profiles() count]); HD2_MIX(_hd2ShowSaved);
 	for (int i = 0; i < _hd2Count; i++) {
 		const hd2wifi_network *net = &_hd2Networks[i];
 		for (unsigned k = 0; k < net->ssid_len; k++) HD2_MIX(net->ssid[k]);
@@ -196,13 +198,21 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 		[other setProperty:[NSNumber numberWithBool:YES] forKey:HD2KeyOther];
 		[list addObject:other];
         NSArray *saved = HD2Profiles();
-        if ([saved count]) [list addObject:[PSSpecifier groupSpecifierWithName:@"Saved Networks"]];
-        for (NSDictionary *entry in saved) {
+        PSSpecifier *savedLink = [PSSpecifier preferenceSpecifierNamed:@"Saved Networks" target:self set:NULL get:NULL detail:Nil cell:linkCell edit:Nil];
+        [savedLink setProperty:[NSNumber numberWithBool:YES] forKey:HD2SavedListRow];
+        [list addObject:savedLink];
+        if (_hd2ShowSaved) for (NSUInteger savedIndex = 0; savedIndex < [saved count]; ++savedIndex) {
+            NSDictionary *entry = [saved objectAtIndex:savedIndex];
             NSData *ssid = [entry objectForKey:@"SSID"];
             if (![ssid isKindOfClass:[NSData class]] || ![ssid length] || [ssid length] > 32) continue;
             NSString *name = HD2NetworkName([ssid bytes], (unsigned)[ssid length]);
             PSSpecifier *row = [PSSpecifier preferenceSpecifierNamed:name target:self set:NULL get:NULL detail:Nil cell:linkCell edit:Nil];
             [row setProperty:entry forKey:HD2SavedRow];
+            [row setProperty:[HD2WiFiNetworkCell class] forKey:@"cellClass"];
+            [row setProperty:[NSNumber numberWithInt:-(int)savedIndex - 1] forKey:HD2KeyNetwork];
+            [row setProperty:[NSNumber numberWithBool:[[entry objectForKey:@"Security"] intValue] != HD2WIFI_SEC_OPEN] forKey:HD2KeySecure];
+            [row setProperty:[NSNumber numberWithInt:0] forKey:HD2KeyBars];
+            [row setProperty:[NSNumber numberWithInt:HD2SameSSID([ssid bytes], (unsigned)[ssid length], _hd2Status.ssid, _hd2Status.ssid_len) && _hd2Status.state == HD2WIFI_STATE_JOINED ? HD2MarkJoined : HD2MarkNone] forKey:HD2KeyMark];
             [list addObject:row];
         }
 	}
@@ -350,6 +360,11 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 	int index = [self indexForIndexPath:indexPath];
 	PSSpecifier *row = index >= 0 && index < (int)[_hd2Specifiers count] ? [_hd2Specifiers objectAtIndex:index] : nil;
 	NSNumber *which = [row propertyForKey:HD2KeyNetwork];
+    if ([row propertyForKey:HD2SavedListRow]) {
+        _hd2ShowSaved = !_hd2ShowSaved;
+        [self hd2Rebuild];
+        return;
+    }
     NSDictionary *saved = [row propertyForKey:HD2SavedRow];
     if (saved) {
         NSData *ssid = [saved objectForKey:@"SSID"], *key = [saved objectForKey:@"PMK"];
@@ -402,6 +417,20 @@ static int HD2CompareNetworks(const void *x, const void *y) {
 /* The blue detail button of a row (sent up the responder chain by the cell): the network's own page, as Apple's. */
 - (void)hd2ShowDetail:(UIButton *)sender {
 	int i = (int)sender.tag;
+	if (i < 0) {
+		NSArray *saved = HD2Profiles();
+		NSUInteger index = (NSUInteger)(-i - 1);
+		if (index >= [saved count]) return;
+		NSData *ssid = [[saved objectAtIndex:index] objectForKey:@"SSID"];
+		if (![ssid isKindOfClass:[NSData class]] || ![ssid length] || [ssid length] > 32) return;
+		HD2WiFiDetailController *page = [[HD2WiFiDetailController alloc]
+			initWithName:HD2NetworkName([ssid bytes], (unsigned)[ssid length]) ssid:ssid list:self];
+		[page setRootController:[self rootController]];
+		[page setParentController:self];
+		[self pushController:page];
+		[page release];
+		return;
+	}
 	if (i < 0 || i >= _hd2Count) return;
 	const hd2wifi_network *net = &_hd2Networks[i];
 	HD2WiFiDetailController *page = [[HD2WiFiDetailController alloc]
