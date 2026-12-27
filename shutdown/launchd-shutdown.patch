@@ -1,0 +1,15 @@
+--- a/osfmk/arm/trap.c
++++ b/osfmk/arm/trap.c
+@@ -799,8 +799,11 @@
+ #if defined(BOARD_CONFIG_QSD8250_LEO)
+                     if (proc_pid(thread->task->bsd_info) == 1) {
+                         extern volatile unsigned int ios6leo_halting;
++                        extern uint32_t system_inshutdown;
+                         static unsigned int launchd_faults;
+-                        if (ios6leo_halting) { /* power is about to go: wait, do not loop */
++                        
++                        /* The process shutdown phase may still page launchd from HD2DATA.BIN. */
++                        if (ios6leo_halting || system_inshutdown) {
+                             ml_set_interrupts_enabled(TRUE);
+                             for (;;) {
+                                 assert_wait((event_t)&launchd_faults, THREAD_UNINT);
