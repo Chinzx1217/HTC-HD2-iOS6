@@ -5,6 +5,7 @@ read_result.py usb COM7 [full]   everything, while iOS runs with the cable: stat
 read_result.py log FILE          explains a serial log that is already saved.
 Only reads: no camera command, nothing is started, nothing is written to the card or the phone. Logs go to camera\\out and stay on this PC.
 What the card knows: at which step the phone stood still, and whether a picture has passed and with which polarity.
+From B25 on also how the last use of the app went: pictures per second, copy time, overflows, restarts, why it ended.
 Why a step failed is NOT on the card: that is in the log (usb) and in the words under the list on the test page."""
 import os
 import re
@@ -40,6 +41,34 @@ def record(b):
     return '\n'.join(out)
 
 
+END = {0: 'none', 1: 'closed by the user or the app', 2: 'the app took no pictures for 3 s', 3: 'no pictures came', 4: 'bus fault, violation or damaged guard', 5: 'did not start',
+       6: 'screen off', 7: 'the bus interface did not stop'}
+
+
+def nl13(step, bus):
+    return '\n  start (next13): came as far as %s, memory %s, failed sensor access %s' % (
+        ('nothing', 'chip found', 'clocks on', 'picture part answers', 'sensor sends pictures')[min(step & 255, 4)], 'MISSING in one piece' if step & 256 else 'ok',
+        'register %04x result -%d' % (bus >> 8, bus & 255) if bus else 'none')
+
+
+def last(b):
+    """108 bytes behind the record, 64 of them from next9 (B25) on, the rest next11: how the Camera app's last use went"""
+    m, why, pictures, dropped, over, errors, blocks, wholes, irq, bus, most, all_us, ms, fast, path, photo = struct.unpack('<16I', b[:64])
+    proof = struct.unpack('<11i', b[64:108])
+    if m != 0x4c4d4143:
+        return 'last use of the app: not written down (kernels before B25 do not)'
+    n = pictures + dropped
+    step, bus = struct.unpack('<2I', b[108:116])            # next13 (B27) on
+    return (('last use of the app: ended because %s\n  %u pictures handed over, %u dropped, %.1f s, %.1f pictures/s\n  copy per picture: mean %.1f ms, longest %.1f ms, %s memory\n'
+            '  overflows %u, bus errors/violations %u, block started again %u times, whole camera started %u times, irq %08x bus %08x'
+            % (END.get(why, why), pictures, dropped, ms / 1000, pictures * 1000 / ms if ms else 0, all_us / n / 1000 if n else 0, most / 1000, 'cached' if fast else 'uncached', over, errors, blocks, wholes, irq, bus)
+            + '\n  preview %s, last photo %s%s' % ('from the chip, whole view' if path == 1 else 'raw, the middle, as in B25', {0: 'none taken', 1: '648x480', 3: '1296x972', 4: '2592x1944'}.get(photo & 15, photo & 15),
+                                                 ', larger ones that failed: %d' % (photo >> 4) if photo >> 4 else '')
+            + '\n  comparison (next11): %s, likeness %d of 100, sums %s, irq %08x, pictures and empty rows %08x' % (
+                {0: 'not judged', 1: 'GOOD', 2: 'REFUSED'}.get(proof[0], proof[0]), proof[1], proof[2:9], proof[9] & 0xffffffff, proof[10] & 0xffffffff))
+            + (nl13(step, bus) if step | bus else ''))
+
+
 def card(target):
     t = target.rstrip('\\')
     p = next((x for x in ([t + r'\ios6\HD2SAVE.BIN', t + r'\HD2SAVE.BIN'] if len(t) == 2 else [t]) if os.path.isfile(x)), None)
@@ -50,7 +79,9 @@ def card(target):
         sys.exit('HD2SAVE.BIN is too small')
     with open(p, 'rb') as f:
         f.seek((n - 3) * 512)
-        print(record(f.read(32)))
+        b = f.read(192)
+    print(record(b[:32]))
+    print(last(b[64:]))
 
 
 def explain(text):

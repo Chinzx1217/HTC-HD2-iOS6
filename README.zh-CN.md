@@ -63,7 +63,7 @@
 
 还原：在 MAGLDR 里选 `XNU6P` 就能启动旧版本。用 `python install.py G: --undo undo-….z` 可以还原系统镜像。
 
-详细步骤、已知问题和不能开机时怎么办，都写在[发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26)。要自己准备的文件见[需要自己准备的文件](SUPPLY-FILES.zh-CN.md)。
+详细步骤、已知问题和不能开机时怎么办：[安装说明](INSTALL.zh-CN.md)。要自己准备的文件见[需要自己准备的文件](SUPPLY-FILES.zh-CN.md)。
 
 > 手机会把连上的 Wi-Fi 存进 SD 卡根目录的 `HD2WIFI.CFG`，把设置存进 `HD2SAVE.BIN`。前一个等于你的 Wi-Fi 密码，这两个文件都不要分享给别人。
 

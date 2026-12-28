@@ -22,6 +22,20 @@ make(W + r'\wifi-multi\HD2WiFiController.m', [
     (' *   [ Other...                            >  ]\n', ' *   [ Other...                            >  ]\n *   [ Saved Networks                      >  ]    a page of its own, HD2WiFiSaved.m\n'),
     ('#import "Preferences.h"\n', '#import "HD2WiFiList.h"\n#import "HD2WiFiSaved.h"\n'),
     ('static NSString *HD2NetworkName(', 'NSString *HD2NetworkName('),
+    ('#define HD2_RESCAN_TICKS 10          /* polls between scans while the page is open */\n',
+     '/* Seconds between the end of one search and the next while the page is open. A search takes the radio, and Bluetooth\'s antenna, away\n'
+     ' * for 7 to 15 s; the network we are in suffers from it. */\n#define HD2_RESCAN_TICKS 10\n#define HD2_RESCAN_JOINED_TICKS 60\n'),
+    ('	_hd2Ticks++;\n	[self hd2ReadState];\n', '''	[self hd2ReadState];
+	/* no new search while one runs, during a join, or with Settings in the background or the screen dark */
+	if (_hd2Status.scanning || _hd2JoinPending || [UIApplication sharedApplication].applicationState != UIApplicationStateActive) _hd2Ticks = 0;
+	else _hd2Ticks++;
+'''),
+    ('	    _hd2Ticks % HD2_RESCAN_TICKS == 0) hd2wifi_scan_start();\n',
+     '	    _hd2Ticks >= (_hd2Status.state == HD2WIFI_STATE_JOINED ? HD2_RESCAN_JOINED_TICKS : HD2_RESCAN_TICKS)) { hd2wifi_scan_start(); _hd2Ticks = 0; }\n'),
+    ('	if (_hd2Status.available && _hd2Status.power) hd2wifi_scan_start();\n	_hd2Ticks = 0;\n',
+     '	/* back from a page behind this one while joined: the list is fresh enough */\n'
+     '	if (_hd2Status.available && _hd2Status.power && !(_hd2Looked && _hd2Status.state == HD2WIFI_STATE_JOINED)) { hd2wifi_scan_start(); _hd2Looked = YES; }\n'
+     '	_hd2Ticks = 0;\n'),
     ('static BOOL HD2SameSSID(', 'BOOL HD2SameSSID('),
     ('static int HD2Bars(', 'int HD2Bars('),
     ('static int HD2CompareNetworks(', 'int HD2CompareNetworks('),

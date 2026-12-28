@@ -3,6 +3,10 @@ import  src\\import.m -> leo-music (/usr/sbin)
 extras  src\\extras.m + lyrics\\lrc.c -> leo-music.dylib (/usr/lib)
 apple   Apple's own Music program of RUN55 (5DEF4074) + one load command for the library -> Music~iphone; its entitlements stay
 watch   extras with log lines about what Music sees -> leo-music-watch.dylib, test card only
+smooth, smoothwatch   the same two under names of their own, as long as 496C852C / 23DB1553 are being tested
+proof   first\\extras-496C852C.m -> must be 496C852C again
+quiet   the importer that waits while a song plays, and first\\extras.m (= 496C852C + saying whether one plays) -> leo-music-quiet, leo-music-quiet.dylib,
+        leo-music-quiet-watch.dylib
 door    src\\testdoor.m -> leo-testdoor, for the emulator's test card only (tools\\card_testdoor.py)"""
 import ctypes
 import hashlib
@@ -47,11 +51,11 @@ def door():
     program('testdoor.m', 'leo-testdoor', 'org.htcleo.testdoor')
 
 
-def extras(name='leo-music.dylib', more=()):
+def extras(name='leo-music.dylib', more=(), source=D + r'\src\extras.m'):
     (OBJ / 'stubs').mkdir(parents=True, exist_ok=True)
     log, objs = [], []
     wb.LIBS[8:] = [F % (n, n) for n in ('MediaPlayer', 'AVFoundation')]
-    for src, own in ((D + r'\src\extras.m', ['-fno-objc-arc', '-fobjc-exceptions', '-fblocks']), (W + r'\lyrics\lrc.c', ['-std=c99'])):
+    for src, own in ((source, ['-fno-objc-arc', '-fobjc-exceptions', '-fblocks']), (W + r'\lyrics\lrc.c', ['-std=c99'])):
         objs.append(OBJ / (os.path.basename(src) + '.o'))
         wb.run([wb.LLVM / 'clang.exe', '-target', 'armv7-apple-ios6.0', '-marm', '-fPIC', '-fno-stack-protector', '-Oz', '-Wall', '-Wextra', '-Werror',
                 '-isysroot', wb.SDK_HEADERS, '-I', W + r'\lyrics', '-Wno-deprecated-declarations', '-Wno-unused-parameter', '-Wno-nullability-completeness',
@@ -97,6 +101,13 @@ def apple():
     save('Music~iphone', data)
 
 
-for word, job in (('import', importer), ('extras', extras), ('apple', apple), ('door', door), ('watch', lambda: extras('leo-music-watch.dylib', ['-DWATCH']))):
+def quiet():
+    program('import.m', 'leo-music-quiet', 'org.htcleo.music-import')
+    extras('leo-music-quiet.dylib', (), D + r'\first\extras.m')
+    extras('leo-music-quiet-watch.dylib', ['-DWATCH'], D + r'\first\extras.m')
+
+
+for word, job in (('proof', lambda: extras('leo-music-proof.dylib', (), D + r'\first\extras-496C852C.m')), ('quiet', quiet), ('import', importer), ('extras', extras), ('apple', apple), ('door', door), ('watch', lambda: extras('leo-music-watch.dylib', ['-DWATCH'])),
+                  ('smooth', lambda: extras('leo-music-smooth.dylib')), ('smoothwatch', lambda: extras('leo-music-smooth-watch.dylib', ['-DWATCH']))):
     if word in sys.argv[1:]:
         job()

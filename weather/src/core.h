@@ -19,6 +19,9 @@ struct leo_weather {
 	size_t data_length;
 };
 
+/* one line in the phone's log for something that went wrong, never a city or its number; the program then ends with 2. In main.c. */
+void leo_note(const char *what, const char *host, int number);
+
 /* query = what comes behind '?' in Apple's request. 1: *out is the XML answer; 0: no answer from the network, say nothing. */
 int leo_weather_answer(const struct leo_weather *w, const char *query, struct text *out);
 #endif

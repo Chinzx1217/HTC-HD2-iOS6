@@ -18,8 +18,14 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach_time.h>
+#endif
 
-enum { CONNS = 10, HEAD = 4096, BLOCK = 64 << 10, LISTED = 60, NAME = 120, TOKEN = 32 };
+#ifndef WS_HOLD
+#define WS_HOLD 120                     // seconds a broken upload waits to be continued
+#endif
+enum { CONNS = 10, HEAD = 4096, BLOCK = 128 << 10, LISTED = 60, NAME = 120, TOKEN = 32 };
 enum { PHOTO, SONG };
 enum { FREE, READ_HEAD, READ_BODY, UPLOAD, WAIT, SEND, DRAIN };
 enum { ROOM = 256 << 10, THUMB_MAX = 24 << 20 };        // ROOM: the library's own small pictures and entries
@@ -49,23 +55,32 @@ static struct {
     char host[40], code[7];
     int wrong; time_t next_try;
     device who[WS_CLIENTS];
-    ws_state st; time_t active;
+    ws_state st;
     conn c[CONNS];
     uint32_t tickets;
     /* the one upload */
-    int up_state;                       // 0 none, 1 promised, 2 arriving, 3 the library has the file
+    int up_state;                       // 0 none, 1 promised, 2 arriving, 3 the library has the file, 4 broken off, may be continued
     int up_kind, up_slot, up_fd, up_conn, up_fill;
     uint32_t up_id, up_ticket;
     time_t up_since;
     int64_t up_size, up_got, up_at;
+    uint32_t last_id; int last_slot; char last_why[16];     // how the upload before ended (empty = well), for a browser that did not hear it
     char up_name[NAME + 8];
     unsigned char *block;
     int64_t spool_high;                 // how much of the spool file is there already
     struct answer { struct answer *next; uint32_t ticket; int status; const char *type; void *data; size_t n; } *answers;
 } S = { .lock = PTHREAD_MUTEX_INITIALIZER, .listener = -1, .wake = {-1, -1}, .up_fd = -1 };
 
-/* iOS 6 has no clock_gettime, so this clock may be set while we run: a jump ends open connections, nothing worse. */
-static time_t now(void) { return time(NULL); }
+/* seconds of a clock that nobody sets: iOS sets the other one when Wi-Fi comes, and that must not look like a long silence */
+static time_t now(void) {
+#ifdef __APPLE__
+    static mach_timebase_info_data_t b;
+    if (!b.denom) mach_timebase_info(&b);
+    return (time_t)((double)mach_absolute_time() * b.numer / b.denom / 1e9) + 100000;    // never near 0, that means "never"
+#else
+    return time(NULL);
+#endif
+}
 static int past(time_t since, int seconds) { time_t t = now(); return t < since || t - since > seconds; }
 
 // ---- names and contents ----
@@ -170,7 +185,7 @@ static void trouble(const char *what) { snprintf(S.st.trouble, sizeof(S.st.troub
 static void upload_end(void) {                          // whatever was arriving is gone
     if (S.up_fd >= 0) close(S.up_fd);
     S.up_fd = -1;
-    if (S.up_state == 2 && S.up_kind == SONG) {
+    if ((S.up_state == 2 || S.up_state == 4) && S.up_kind == SONG) {
         char part[600];
         snprintf(part, sizeof(part), "%s/.hd2share.part", S.h.music);
         unlink(part);
@@ -179,8 +194,18 @@ static void upload_end(void) {                          // whatever was arriving
     S.st.name[0] = 0;
     S.st.done = S.st.total = 0;
 }
+static int block_out(void);
+static void upload_last(const char *why) {              // before upload_end
+    S.last_id = S.up_id;
+    S.last_slot = S.up_slot;
+    snprintf(S.last_why, sizeof(S.last_why), "%s", why);
+}
 static void drop(conn *c) {
-    if (S.up_state == 2 && S.up_conn == (int)(c - S.c)) { trouble("broken"); upload_end(); }
+    if (S.up_state == 2 && S.up_conn == (int)(c - S.c)) {       // what has arrived stays for a while
+        if (S.up_got < 12) S.up_got = S.up_at = S.up_fill = 0;  // the kind of file is not proven yet: from the beginning
+        if (block_out()) { S.up_state = 4; S.up_since = now(); S.st.done = S.up_got; }
+        else { trouble("space"); upload_last("space"); upload_end(); }
+    }
     if (c->fd >= 0) close(c->fd);
     if (c->file >= 0) close(c->file);
     free(c->body);
@@ -303,12 +328,12 @@ static void login(conn *c) {
         return;
     }
     S.wrong = 0;
-    S.active = now();
     device *d = S.who;
     for (int i = 1; i < WS_CLIENTS && d->token[0]; i++) if (!S.who[i].token[0] || S.who[i].seen < d->seen) d = S.who + i;
     unsigned char r[TOKEN / 2];
     S.h.random(r, sizeof(r));
     for (int i = 0; i < TOKEN / 2; i++) snprintf(d->token + 2 * i, 3, "%02x", r[i]);
+    if (S.up_state == 4 && S.up_slot == (int)(d - S.who)) upload_end();       // the place of a device that is gone
     d->seen = now();
     snprintf(t, sizeof(t), "{\"token\":\"%s\"}", d->token);
     json(c, 200, t);
@@ -346,7 +371,7 @@ static void begin(conn *c, const char *q) {
     int status = 415;
     if (n < 24 || !(k == PHOTO ? ws_picture_kind(h) != NULL : ws_song_kind(clean, h))) why = "type";
     else if (n > (k == PHOTO ? WS_PHOTO_MAX : WS_SONG_MAX)) { why = "size"; status = 413; }
-    else if (S.up_state == 1 && past(S.up_since, 15)) upload_end();
+    else if ((S.up_state == 1 || S.up_state == 4) && (S.up_slot == c->slot || past(S.up_since, S.up_state == 1 ? 15 : WS_HOLD))) upload_end();     // its page has given that one up
     if (!why && S.up_state) { no(c, 409, "busy"); return; }     // nothing wrong: the page asks again
     if (!why && k == PHOTO && !S.h.photos_allowed()) { why = "photos"; status = 403; }
     if (!why && S.h.space() < needed(k, n)) { why = "space"; status = 507; }
@@ -362,10 +387,32 @@ static void begin(conn *c, const char *q) {
     snprintf(t, sizeof(t), "{\"up\":%u}", (unsigned)S.up_id);
     json(c, 200, t);
 }
-static void upload_start(conn *c, const char *q, int64_t length) {
-    char id[16], path[600];
+/* The page lost its connection: how much is here, or how it ended. The old connection may still look alive on this side. */
+static void upload_resume(conn *c, const char *q) {
+    char id[16], t[64];
     int64_t n;
-    if (!query(q, "up", id, sizeof(id)) || !number(id, &n) || S.up_state != 1 || n != S.up_id || S.up_slot != c->slot || length != S.up_size) { no(c, 409, "request"); return; }
+    if (!query(q, "up", id, sizeof(id)) || !number(id, &n)) { no(c, 400, "request"); return; }
+    int mine = S.up_state && n == S.up_id && S.up_slot == c->slot;
+    if (mine && S.up_state == 2) drop(S.c + S.up_conn);
+    if (mine && (S.up_state == 1 || S.up_state == 4)) {
+        S.up_since = now();
+        snprintf(t, sizeof(t), "{\"at\":%lld}", S.up_state == 1 ? 0LL : (long long)S.up_got);
+        json(c, 200, t);
+    } else if (mine && S.up_state == 3) json(c, 200, "{\"saving\":1}");
+    else if (n && n == S.last_id && S.last_slot == c->slot) { if (S.last_why[0]) no(c, 409, S.last_why); else json(c, 200, "{\"done\":1}"); }
+    else no(c, 404, "gone");
+}
+static void upload_start(conn *c, const char *q, int64_t length) {
+    char id[16], from[16], path[600];
+    int64_t n, at = 0;
+    if (!query(q, "up", id, sizeof(id)) || !number(id, &n) || (query(q, "at", from, sizeof(from)) && !number(from, &at)) || (S.up_state != 1 && S.up_state != 4) ||
+        n != S.up_id || S.up_slot != c->slot || at != (S.up_state == 4 ? S.up_got : 0) || length != S.up_size - at) { no(c, 409, "request"); return; }
+    if (S.up_state == 4) {
+        S.up_state = 2;
+        S.up_conn = (int)(c - S.c);
+        c->state = UPLOAD;
+        return;
+    }
     if (S.up_kind == PHOTO) snprintf(path, sizeof(path), "%s", S.h.spool);
     else snprintf(path, sizeof(path), "%s/.hd2share.part", S.h.music);
     S.up_fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | (S.up_kind == SONG ? O_TRUNC : 0), 0644);
@@ -392,7 +439,7 @@ static int block_out(void) {
     S.up_fill = 0;
     return 1;
 }
-static void upload_fail(conn *c, int status, const char *why) { trouble(why); upload_end(); no(c, status, why); }
+static void upload_fail(conn *c, int status, const char *why) { trouble(why); upload_last(why); upload_end(); no(c, status, why); }
 
 static void upload_take(conn *c, const char *p, size_t n) {
     while (n) {
@@ -408,6 +455,7 @@ static void upload_take(conn *c, const char *p, size_t n) {
     }
     S.st.done = S.up_got;
     if (S.up_got < S.up_size) return;
+    S.who[c->slot].seen = now();
     if (!block_out() || (S.up_kind == PHOTO && ftruncate(S.up_fd, (off_t)S.up_size)) || fsync(S.up_fd)) { upload_fail(c, 507, "space"); return; }
     char path[600], part[600];
     if (S.up_kind == PHOTO) {
@@ -425,6 +473,7 @@ static void upload_take(conn *c, const char *p, size_t n) {
     snprintf(part, sizeof(part), "%s/.hd2share.part", S.h.music);
     if (!song_free(S.up_name, path, sizeof(path)) || rename(part, path)) { upload_fail(c, 507, "space"); return; }
     S.up_state = 3;                                     // the file has its name: upload_end leaves it alone
+    upload_last("");
     upload_end();
     S.st.songs++;
     json(c, 200, "{\"ok\":1}");
@@ -544,6 +593,7 @@ static void route(conn *c, char *path, char *q, int post, int64_t length) {
     if (!strcmp(path, "/api/login")) { if (post) login(c); else no(c, 405, "request"); return; }
     if (!strcmp(path, "/api/put") && post) { upload_start(c, q, length); return; }
     if (!strcmp(path, "/api/begin") && post) { begin(c, q); return; }
+    if (!strcmp(path, "/api/resume") && post) { upload_resume(c, q); return; }
     if (!strcmp(path, "/api/text") && post) {
         for (const unsigned char *p = (const unsigned char *)c->body; p < (const unsigned char *)c->body + c->body_n;) {
             int k = *p ? utf8(p) : 0;
@@ -611,7 +661,6 @@ static void request(conn *c) {
         for (int i = 0; k == 1 && i < WS_CLIENTS; i++) if (S.who[i].token[0] && same(S.who[i].token, token)) c->slot = i;
         if (c->slot < 0) { no(c, 401, "signin"); return; }
         S.who[c->slot].seen = now();
-        if (strcmp(target, "/api/state")) S.active = now();     // an open page alone does not keep the screen on
     }
     if (post && !put && n > (door ? 16 : WS_TEXT_MAX)) { no(c, 413, "size"); return; }
     size_t more = c->in - c->head_end;
@@ -640,7 +689,7 @@ static void body_done(conn *c) {                        // the head was accepted
 static int again(void) { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
 
 static void readable(conn *c) {
-    static char b[16 << 10];                            // one thread
+    static char b[64 << 10];                            // one thread
     if (c->state == READ_HEAD) {
         ssize_t n = recv(c->fd, c->head + c->in, HEAD - c->in, 0);
         if (n <= 0) { if (!n || !again()) drop(c); return; }
@@ -749,6 +798,7 @@ static void *serve(void *unused) {
             }
         }
         if (S.up_state == 1 && past(S.up_since, 15)) upload_end();
+        if (S.up_state == 4 && past(S.up_since, WS_HOLD)) { trouble("broken"); upload_last("gone"); upload_end(); }
         if (!full && !S.end && FD_ISSET(S.listener, &r)) {
             int f = accept(S.listener, NULL, NULL);
             if (f >= 0 && f < FD_SETSIZE) for (int i = 0; i < CONNS; i++) if (S.c[i].state == FREE) {
@@ -789,6 +839,7 @@ int ws_start(const ws_host *host, const char *ip, int port, const char code[7]) 
     int f = socket(AF_INET, SOCK_STREAM, 0), one = 1, e;
     if (f < 0) return errno;
     setsockopt(f, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    for (int room = 128 << 10; setsockopt(f, SOL_SOCKET, SO_RCVBUF, &room, sizeof(room)) && room > 32 << 10;) room /= 2;      // goes on arriving while a block is written
     socklen_t n = sizeof(a);
     if (bind(f, (struct sockaddr *)&a, sizeof(a)) || listen(f, 16) || getsockname(f, (struct sockaddr *)&a, &n) || pipe(S.wake)) { e = errno; close(f); return e; }
     for (int i = 0; i < 2; i++) fcntl(S.wake[i], F_SETFL, O_NONBLOCK);
@@ -802,7 +853,6 @@ int ws_start(const ws_host *host, const char *ip, int port, const char code[7]) 
     S.st.port = ntohs(a.sin_port);
     snprintf(S.host, sizeof(S.host), "%s:%d", ip, S.st.port);
     set_code(code);
-    S.active = 0;
     for (int i = 0; i < CONNS; i++) { memset(S.c + i, 0, sizeof(conn)); S.c[i].fd = S.c[i].file = -1; }
     if (!busy) { S.up_state = 2; S.up_kind = SONG; upload_end(); }      // a half song of an app that was ended in the middle
     int64_t have;
@@ -829,7 +879,7 @@ void ws_stop(void) {
     close(S.wake[1]);
     S.listener = S.wake[0] = S.wake[1] = -1;
     for (int i = 0; i < CONNS; i++) if (S.c[i].state != FREE) drop(S.c + i);
-    if (S.up_state == 1) upload_end();
+    if (S.up_state == 1 || S.up_state == 4) upload_end();
     while (S.answers) { struct answer *a = S.answers; S.answers = a->next; free(a->data); free(a); }
     memset(S.code, 0, sizeof(S.code));
     memset(S.who, 0, sizeof(S.who));
@@ -840,9 +890,8 @@ void ws_stop(void) {
 }
 void ws_look(ws_state *s) {
     pthread_mutex_lock(&S.lock);
-    S.st.devices = 0;
-    for (int i = 0; i < WS_CLIENTS; i++) if (S.who[i].token[0] && !past(S.who[i].seen, 60)) S.st.devices++;
-    S.st.active = S.active && !past(S.active, 120);
+    S.st.devices = 0;                                   // a page in the background of its browser asks only once a minute
+    for (int i = 0; i < WS_CLIENTS; i++) if (S.who[i].token[0] && !past(S.who[i].seen, 150)) S.st.devices++;
     *s = S.st;
     pthread_mutex_unlock(&S.lock);
 }
@@ -851,7 +900,7 @@ void ws_new_code(const char code[7]) {
     if (S.running) {
         set_code(code);
         for (int i = 0; i < CONNS; i++) if (S.c[i].state != FREE && S.c[i].slot >= 0 && S.c[i].state != READ_HEAD) drop(S.c + i);
-        if (S.up_state == 1) upload_end();
+        if (S.up_state == 1 || S.up_state == 4) upload_end();
     }
     pthread_mutex_unlock(&S.lock);
 }
@@ -860,6 +909,7 @@ void ws_answer(uint32_t ticket, int status, const char *type, void *data, size_t
     pthread_mutex_lock(&S.lock);
     if (S.up_state == 3 && ticket == S.up_ticket) {     // the spool file is free again, also when the browser has gone meanwhile
         if (status == 200) S.st.photos++; else trouble(status == 403 ? "photos" : "save");
+        upload_last(status == 200 ? "" : status == 403 ? "photos" : "save");
         upload_end();
     }
     if (a && S.running) {

@@ -34,7 +34,10 @@
 static NSString *const HD2SavedListRow = @"hd2.saved.list";
 
 #define HD2_SEEK_TICKS 12            /* a look for a saved network that was not there */
-#define HD2_RESCAN_TICKS 10          /* polls between scans while the page is open */
+/* Seconds between the end of one search and the next while the page is open. A search takes the radio, and Bluetooth's antenna, away
+ * for 7 to 15 s; the network we are in suffers from it. */
+#define HD2_RESCAN_TICKS 10
+#define HD2_RESCAN_JOINED_TICKS 300
 #define HD2_JOIN_TIMEOUT_TICKS 40
 #define HD2_POWER_SETTLE_TICKS 10
 
@@ -236,8 +239,10 @@ int HD2CompareNetworks(const void *x, const void *y) {
 
 - (void)hd2Poll:(NSTimer *)timer {
 	(void)timer;
-	_hd2Ticks++;
 	[self hd2ReadState];
+	/* no new search while one runs, during a join, or with Settings in the background or the screen dark */
+	if (_hd2Status.scanning || _hd2JoinPending || [UIApplication sharedApplication].applicationState != UIApplicationStateActive) _hd2Ticks = 0;
+	else _hd2Ticks++;
 	if (_hd2PowerPending) {
 		BOOL actual = _hd2Status.available && _hd2Status.power;
 		if (actual == _hd2PowerWanted || ++_hd2PowerTicks > HD2_POWER_SETTLE_TICKS) _hd2PowerPending = NO;
@@ -254,7 +259,7 @@ int HD2CompareNetworks(const void *x, const void *y) {
 	}
 	if (_hd2SeekTarget.ssid_len) [self hd2SeekOn];
 	if ([self hd2PowerShown] && _hd2Status.power && !_hd2Status.scanning && !_hd2JoinPending &&
-	    _hd2Ticks % HD2_RESCAN_TICKS == 0) hd2wifi_scan_start();
+	    _hd2Ticks >= (_hd2Status.state == HD2WIFI_STATE_JOINED ? HD2_RESCAN_JOINED_TICKS : HD2_RESCAN_TICKS)) { hd2wifi_scan_start(); _hd2Ticks = 0; }
 	if ([self hd2Signature] != _hd2Shown) [self hd2Rebuild];
 	else [self hd2UpdateSpinner];
 }
@@ -269,7 +274,8 @@ int HD2CompareNetworks(const void *x, const void *y) {
 	[super viewWillAppear:animated];
 	[self setTitle:HD2WiFiText(@"Networks", @"WI-FI", @"Wi-Fi")];
 	[self hd2ReadState];
-	if (_hd2Status.available && _hd2Status.power) hd2wifi_scan_start();
+	/* back from a page behind this one while joined: the list is fresh enough */
+	if (_hd2Status.available && _hd2Status.power && !(_hd2Looked && _hd2Status.state == HD2WIFI_STATE_JOINED)) { hd2wifi_scan_start(); _hd2Looked = YES; }
 	_hd2Ticks = 0;
 	if (!_hd2Timer)
 		_hd2Timer = [NSTimer scheduledTimerWithTimeInterval:HD2_POLL_SECONDS target:self selector:@selector(hd2Poll:)

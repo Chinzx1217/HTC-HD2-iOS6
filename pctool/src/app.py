@@ -535,7 +535,8 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except (AttributeError, OSError):
         pass
-    k.CreateMutexW(None, False, 'HD2-Songs-one-window')     # kept until the program ends; the older version has the same one
+    # kept until the program ends; the older version has the same one. A test looks only at its own copy of a card and may run beside it
+    k.CreateMutexW(None, False, 'HD2-Songs-one-window' + ('-test' if os.environ.get('HD2_DRIVES') else ''))
     if ctypes.get_last_error() == 183:
         top = tk.Tk()
         top.withdraw()

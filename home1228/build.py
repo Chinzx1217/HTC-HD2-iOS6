@@ -1,6 +1,6 @@
-r"""build.py [next]   home1228\out\leo-search.dylib = all sources of winkey\screen (unchanged) + src\extras.c + wifi-1228\home\wifilink.c, and leo_search_identity.h for the kernel.
+r"""build.py lib4   home1228\lib4\leo-search.dylib = all sources of winkey\screen (unchanged) + src\extras.c + wifi-1228\home\wifilink.c + htc-clock\src\htcclock.c (the clock, new against lib3), and leo_search_identity.h for the kernel.
 Every method named in the sources is compared with the phone's own SpringBoard and frameworks. Idle, one compiler at a time, a few seconds.
-out\ is final (2E39261C, known to the kernel by hash) and is not built again: "next" is demanded, that adds src\swipe.c and goes to next\."""
+out\ (2E39261C), next\ (F87DF277) and lib3\ (EA70B7EF), the last two with their sources in src\, are final and known to a kernel by hash: they are not built again."""
 import ctypes
 import hashlib
 import importlib.util
@@ -28,10 +28,11 @@ IDENT, INSTALL = 'org.htcleo.search', '/usr/lib/leo-search.dylib'
 SOURCES = [W / 'search-smooth' / 'src' / 'leosearch.c', KEY / 'screen' / 'src' / 'winkey.c', KEY / 'src' / 'homevoice.c',
            W / 'voice' / 'src' / 'voicepanel.c', W / 'keyvib' / 'src' / 'keyvib.c', W / 'folderkeys' / 'src' / 'foldername.c',
            H / 'src' / 'extras.c', W / 'wifi-1228' / 'home' / 'wifilink.c']
-if sys.argv[1:] != ['next']:
+if sys.argv[1:] != ['lib4']:
     sys.exit(__doc__)
-SOURCES.append(H / 'src' / 'swipe.c')
-out, log = H / 'next', []
+SOURCES += [H / 'src' / 'swipe.c', H / 'src' / 'uninstall.c', H / 'src' / 'locklyrics.c', W / 'lyrics' / 'lrc.c', W / 'htc-clock' / 'src' / 'htcclock.c']
+LIBS += [FW + 'CoreGraphics.framework/CoreGraphics', FW + 'UIKit.framework/UIKit']
+out, log = H / 'lib4', []
 stubs = out / 'stubs'
 stubs.mkdir(parents=True, exist_ok=True)
 
@@ -63,7 +64,7 @@ objs = []
 for src in SOURCES:
     objs.append(out / (src.stem + '.o'))
     wb.run([wb.LLVM / 'clang.exe', '-target', 'armv7-apple-ios6.0', '-mthumb', '-fPIC', '-fno-stack-protector', '-Os', '-Wall', '-Wextra',
-            '-Werror', '-Wno-nullability-completeness', '-Wno-expansion-to-defined', '-std=c99', '-DOBJC_OLD_DISPATCH_PROTOTYPES=1',
+            '-Werror', '-Wno-nullability-completeness', '-Wno-expansion-to-defined', '-Wno-availability', '-std=c99', '-DOBJC_OLD_DISPATCH_PROTOTYPES=1',
             '-isysroot', wb.SDK_HEADERS, '-I', KEY / 'kernel', '-I', W / 'xnu-hd2' / 'xnu' / 'bsd' / 'kern', '-I', W / 'keyvib' / 'kernel', '-c', src, '-o', objs[-1]], log)
 wb.LIBS[:] = LIBS
 index, _s = wb.load_index()

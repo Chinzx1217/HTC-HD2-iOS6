@@ -16,7 +16,8 @@ HD2 传歌 / HD2 Songs                                28 December 2026
 - 音乐: mp3 m4a aac wav caf aif aiff，和同名的 .lrc 歌词。添加、删除、复制到电脑。
 - 照片: 把图片放进“相机胶卷”；把手机里的照片和视频复制到电脑。视频不能放进手机。
 - 应用: 安装 .ipa (32 位，iOS 6.1.6 或更早)，移除。只能装作者自己提供 .ipa 的免费应用或自己做的应用。
-  App Store 的文件是加密的，不能装，破解的也不能装。应用会放到 /Applications，和 Cydia 一样。
+  App Store 的文件是加密的，不能装，破解的也不能装。每个应用有自己的文件夹，和 iTunes 装的一样，
+  所以应该也能在手机上长按图标、点 X 删除 (还没有在手机上试过)。
 
 说明
 - 第一次每样请只放一个，在手机上看过没问题再放别的。
@@ -43,7 +44,8 @@ The pages
 - Music: mp3 m4a aac wav caf aif aiff and .lrc lyrics of the same name. Add, delete, copy to the PC.
 - Photos: put pictures into the Camera Roll; copy the phone's pictures and videos to the PC. Videos cannot be put on the phone.
 - Apps: install an .ipa (32-bit, iOS 6.1.6 or older), remove it. Only free apps whose makers offer the .ipa, or your own.
-  App Store files are encrypted and are refused, cracked ones as well. Apps go into /Applications, like Cydia.
+  App Store files are encrypted and are refused, cracked ones as well. Each app gets its own folder, as from
+  iTunes, so it should also be possible to delete it on the phone: hold the icon, tap the X (not tried on a phone yet).
 
 Notes
 - The first time add one thing of each kind only, look at it on the phone, then add the others.

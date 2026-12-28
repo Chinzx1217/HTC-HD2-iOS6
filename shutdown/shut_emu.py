@@ -114,7 +114,7 @@ def kernel_text():
             return say('message buffer: magic %x size %d' % (magic, size))
         a = max(0, x - 3000)
         for line in mem(c + a, x - a).decode('latin1').split('\n')[1:]:
-            if re.search('LEOSHUT|Leo persist: (flush|card|commit)|power off|leo: |panic', line) and line not in told:
+            if re.search('LEOSHUT|WHEEL|Leo persist: (flush|card|commit)|power off|leo: |panic', line) and line not in told:
                 told.add(line)
                 say('KERNEL ' + line)
     except (Exception, SystemExit) as e:

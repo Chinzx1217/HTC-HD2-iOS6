@@ -1,4 +1,5 @@
 // page.js   what happens in the page: its style sheets in the words of Safari 6, pictures with only new kinds of addresses, and the reading mode.
+// Everything that changes a page runs only where leoFull is true (the list in tools/pack_js.py); elsewhere there is only the reading mode.
 // Only the outermost page. A sheet of another site is only used when that site allows it; no cookies go with such a request. ES5 only.
 (function (w, d) {
   'use strict';
@@ -107,7 +108,7 @@
   }
   (function () {                                            // sheets that scripts write line by line
     var P = w.CSSStyleSheet && w.CSSStyleSheet.prototype, old = P && P.insertRule;
-    if (old) P.insertRule = function (t, i) {
+    if (old && leoFull) P.insertRule = function (t, i) {
       var o;
       if (leoCss.need(t)) try { o = leoCss.rule(t); if (o.length) t = o.join(''); else t = '.leo-none{}'; } catch (e) { }
       try { return old.call(this, t, i === undefined ? this.cssRules.length : i); } catch (e) { return old.call(this, '.leo-none{}', i === undefined ? this.cssRules.length : i); }
@@ -117,7 +118,7 @@
   // ---- lines in the page itself, pictures -------------------------------------------------------------------------------------------------------
   function old(u) { return u.replace(/(\.(?:jpe?g|png|gif))\.(?:webp|avif)(?=$|\?)/i, '$1'); }
   // Safari 6 cannot read WebP and AVIF. Many picture servers have the same picture as JPEG; asked for only after the first one has failed.
-  d.addEventListener('error', function (v) {
+  if (leoFull) d.addEventListener('error', function (v) {
     var e = v.target, u, n;
     if (!e || e.nodeName !== 'IMG' || e.__leoTry || !(u = e.src) || !/webp|avif|f_auto|auto=format|format(?:=|:|,)auto/i.test(u)) return;
     e.__leoTry = 1;
@@ -268,7 +269,7 @@
   // A page is empty when it shows neither text nor a picture nor something to type or play. Then, and only then, the reading mode comes by itself.
   function empty() {
     var t, l, i, r;
-    if (!d.body || reading) return false;
+    if (!d.body || d.body.nodeName !== 'BODY' || !d.scripts.length || reading) return false;      // frames, and short pages without scripts, are as they should be
     t = (d.body.innerText || '').replace(/\s+/g, '');
     if (t.length >= 60 && w.getComputedStyle(d.body).opacity !== '0') return false;
     l = d.querySelectorAll('img,input,textarea,select,canvas,video,iframe,object,embed,svg');
@@ -296,7 +297,8 @@
   var wait = 0;
   function later() { if (!wait && !reading) wait = setTimeout(function () { wait = 0; go(); }, 700); }
   function go() { try { repair(); lines(); pictures(); } catch (e) { } }
-  if (d.readyState === 'complete' || d.readyState === 'loaded' || d.readyState === 'interactive') first(); else d.addEventListener('DOMContentLoaded', first, false);
-  w.addEventListener('load', function () { setTimeout(go, 300); setTimeout(judge, 6000); setTimeout(fit, 4000); setTimeout(function () { try { reveal(); } catch (e) { } }, 4500); }, false);
+  if (!leoFull) { }
+  else if (d.readyState === 'complete' || d.readyState === 'loaded' || d.readyState === 'interactive') first(); else d.addEventListener('DOMContentLoaded', first, false);
+  w.addEventListener('load', function () { setTimeout(judge, 6000); if (!leoFull) return; setTimeout(go, 300); setTimeout(fit, 4000); setTimeout(function () { try { reveal(); } catch (e) { } }, 4500); }, false);
   d.addEventListener('DOMContentLoaded', function () { setTimeout(judge, 25000); }, false);
 }(window, document));

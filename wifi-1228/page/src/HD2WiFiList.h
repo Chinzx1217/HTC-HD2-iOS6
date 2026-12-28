@@ -11,6 +11,7 @@
 	int _hd2Count;
 	unsigned _hd2Shown;              /* signature of what the table shows */
 	int _hd2Ticks;
+	BOOL _hd2Looked;                 /* this page has searched once */
 	/* switch: what the user asked for, until the driver agrees */
 	BOOL _hd2PowerPending, _hd2PowerWanted;
 	int _hd2PowerTicks;

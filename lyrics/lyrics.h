@@ -13,7 +13,7 @@
 	UIFont *_font;
 	hd2_lyr_line *_lines;
 	CGFloat *_top;                                          /* count + 1 places */
-	int _count, _now;
+	int _count, _now, _from, _to, _job;
 	BOOL _timed, _byHand, _playing;
 	CGSize _size;
 	NSMutableDictionary *_shown;                            /* line -> UILabel */

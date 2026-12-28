@@ -1,5 +1,5 @@
 """turn.py WHAT -- SCRIPT [ARG ...] [-- SCRIPT ...]   runs Python scripts one after another at Idle on one core, under an own line in E:\\Tools\\HEAVY-JOB.txt.
-Waits while another compile or build has a line or less than 4 GB of memory are free; one line with "emulator" may stay (the coordinator, 28 Dec)."""
+Waits while another compile or build has a line or less than 4 GB of memory are free, also an emulator (28 Dec)."""
 import ctypes
 import os
 import re
@@ -7,7 +7,11 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'tools'))
+import heavy_line
+
 FILE = r'E:\Tools\HEAVY-JOB.txt'
+LOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'out', 'BUILD.lock')      # a kernel build; make_sim.py would refuse
 k = ctypes.WinDLL('kernel32', use_last_error=True)
 k.OpenProcess.restype = ctypes.c_void_p
 k.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
@@ -57,7 +61,9 @@ def memory():
 
 
 def running():          # only another HD2 compile holds up a short one: one HD2 and one 3DX+ job may run side by side (BRIEF-1228.md, "Sharing with 3DX+")
-    return [x for x in others() if not x.upper().startswith(('WAITING', '3DX+')) and 'emulator' not in x.lower()]
+    first = os.environ.get('HD2_AFTER')                                  # a pattern: jobs that go before this one also while they still wait
+    r = [x for x in others() if not x.upper().startswith(('WAITING', '3DX+')) or first and re.match('WAITING HD2', x) and re.search(first, x)]
+    return r + (['out\\BUILD.lock'] if os.path.exists(LOCK) else [])
 
 
 def free():
@@ -69,10 +75,8 @@ mine = 'HD2 sim, %s (pid %d, Idle, 1 core), %s' % (what.strip('"'), os.getpid(),
 waiting = 'WAITING ' + mine
 
 
-def put(line):                                          # this program's one line: waiting or running; the lines of others stay as they are
-    left = [x for x in lines() if x not in (mine, waiting) and not ('HD2 sim, ' in x and not alive(int(re.search(r'pid (\d+)', x).group(1))))]
-    with open(FILE, 'w', encoding='utf-8') as f:
-        f.write(''.join(x + '\n' for x in left + [line]))
+def put(line=None):                                     # this program's one line: waiting, running or none; under the lock of tools\\heavy_line.py, the lines of others stay
+    heavy_line.change(lambda l: [x for x in l if x.decode('utf-8', 'replace') not in (mine, waiting)] + ([line.encode()] if line else []))
 
 
 while True:
@@ -91,15 +95,19 @@ code = 0
 try:
     for job in jobs:
         args = [a or b for a, b in re.findall(r'"([^"]*)"|(\S+)', job)]
-        code = subprocess.run([sys.executable, '-X', 'utf8', '-B', *args], creationflags=0x40).returncode
+        child = subprocess.Popen([sys.executable, '-X', 'utf8', '-B', *args], creationflags=0x40)
+        low = 0                                              # seconds in a row below the limit; HD2_FOR: so many are allowed (the coordinator, 28 Dec: 1.2 GB, 20 s)
+        while child.poll() is None:
+            time.sleep(1)
+            low = low + 1 if memory() < float(os.environ.get('HD2_STOP', '2')) else 0
+            if low > int(os.environ.get('HD2_FOR', '0')):                       # only this child and what it started
+                print('less than %s GB free: stopped' % os.environ.get('HD2_STOP', '2'), flush=True)
+                subprocess.run(['taskkill', '/F', '/T', '/PID', str(child.pid)], capture_output=True)
+                child.wait()
+        code = child.returncode
         print(time.strftime('%H:%M:%S'), os.path.basename(args[0]), 'ended with', code, flush=True)
         if code:
             break
 finally:
-    left = [x for x in lines() if x != mine]
-    if left:
-        with open(FILE, 'w', encoding='utf-8') as f:
-            f.write(''.join(x + '\n' for x in left))
-    elif os.path.exists(FILE):
-        os.remove(FILE)
+    put()
 sys.exit(code)

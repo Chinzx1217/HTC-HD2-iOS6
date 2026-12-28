@@ -4,6 +4,7 @@
 #import "lyrics.h"
 #import <QuartzCore/QuartzCore.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -59,6 +60,40 @@ static NSString *in_tag(NSString *song)
 	return text;
 }
 
+/* The words of the last four songs, so that one song change reads its files once and the next song can be read before it begins.
+ * tag 0 = from a .lrc file, 1 = from the tag. The lock is never held while a file is read. */
+static pthread_mutex_t kept_lock = PTHREAD_MUTEX_INITIALIZER;
+static NSMutableArray *kept;                                    /* key, words or NSNull, key, words ... the oldest first */
+
+static NSString *words_from(NSString *song, int tag)
+{
+	if (!song) return nil;
+	NSString *key = [NSString stringWithFormat:@"%d%@", tag, song];
+	id text = nil;
+	pthread_mutex_lock(&kept_lock);
+	for (NSUInteger i = 0; i < [kept count]; i += 2)
+		if ([[kept objectAtIndex:i] isEqualToString:key]) text = [[[kept objectAtIndex:i + 1] retain] autorelease];
+	pthread_mutex_unlock(&kept_lock);
+	if (!text) {
+		text = tag ? in_tag(song) : beside(song);
+		if (!text) text = [NSNull null];
+		pthread_mutex_lock(&kept_lock);
+		if (!kept) kept = [[NSMutableArray alloc] init];
+		[kept addObject:key];
+		[kept addObject:text];
+		if ([kept count] > 16) [kept removeObjectsInRange:NSMakeRange(0, 2)];
+		pthread_mutex_unlock(&kept_lock);
+	}
+	return text == [NSNull null] ? nil : text;
+}
+
+static __attribute__((unused)) void words_forget(void)
+{
+	pthread_mutex_lock(&kept_lock);
+	[kept removeAllObjects];
+	pthread_mutex_unlock(&kept_lock);
+}
+
 /* a strip that goes from black into nothing: the words do not end at a hard edge */
 static UIImage *strip(BOOL below)
 {
@@ -88,7 +123,7 @@ static NSString *no_lyrics(void)
 	if (!(self = [super initWithFrame:frame])) return nil;
 	self.backgroundColor = [UIColor blackColor];
 	self.clipsToBounds = YES;
-	_now = -1;
+	_now = _from = _to = -1;
 	_font = [[UIFont boldSystemFontOfSize:19] retain];
 	_shown = [[NSMutableDictionary alloc] init];
 	_spare = [[NSMutableArray alloc] init];
@@ -131,7 +166,8 @@ static NSString *no_lyrics(void)
 	_lines = NULL;
 	_top = NULL;
 	_count = 0;
-	_now = -1;
+	_now = _from = _to = -1;
+	++_job;
 	_timed = _byHand = NO;
 }
 
@@ -156,8 +192,8 @@ static NSString *no_lyrics(void)
 	_at = 0;
 	_playing = NO;
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-	NSString *text = path ? beside(path) : nil;
-	if (path && ![text length]) text = in_tag(path);
+	NSString *text = path ? words_from(path, 0) : nil;
+	if (path && ![text length]) text = words_from(path, 1);
 	const char *u = [text UTF8String];
 	if (u) {
 		_count = hd2_lyr_parse(u, strlen(u), &_lines);
@@ -215,17 +251,41 @@ static NSString *no_lyrics(void)
 	if (!_count) return;
 	for (UILabel *l in [_shown allValues]) [l removeFromSuperview];
 	[_shown removeAllObjects];
+	_from = _to = -1;
 	free(_top);
-	if (!(_top = calloc((size_t)_count + 1, sizeof *_top))) { [self forget]; return; }
-	CGFloat y = 0, gap = _timed ? GAP : 2;
-	for (int i = 0; i < _count; ++i) {
-		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	_top = NULL;
+	/* The heights of all lines are measured beside the main thread. The view is held and let go on the main thread only. */
+	const int count = _count, job = ++_job;
+	const CGFloat gap = _timed ? GAP : 2, wide = s.width - 2 * SIDE;
+	UIFont *font = _font;
+	NSMutableArray *texts = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
+	for (int i = 0; i < count; ++i) {
 		NSString *t = [NSString stringWithUTF8String:_lines[i].text];
-		_top[i] = y;
-		y += ceilf([([t length] ? t : @" ") sizeWithFont:_font constrainedToSize:CGSizeMake(s.width - 2 * SIDE, 1000) lineBreakMode:NSLineBreakByWordWrapping].height) + 2 * gap;
-		[pool release];
+		[texts addObject:[t length] ? t : @" "];
 	}
-	_top[_count] = y;
+	__block HD2LyricsView *me = [self retain];
+	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		CGFloat *top = calloc((size_t)count + 1, sizeof *top), y = 0;
+		for (int i = 0; top && i < count; ++i) {
+			NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+			top[i] = y;
+			y += ceilf([[texts objectAtIndex:(NSUInteger)i] sizeWithFont:font constrainedToSize:CGSizeMake(wide, 1000) lineBreakMode:NSLineBreakByWordWrapping].height) + 2 * gap;
+			[pool release];
+		}
+		if (top) top[count] = y;
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[me measured:top job:job];
+			[me release];
+		});
+	});
+}
+
+- (void)measured:(CGFloat *)top job:(int)job
+{
+	if (!top || job != _job) { free(top); return; }                 /* another song or another size since then */
+	CGSize s = _size;
+	CGFloat y = top[_count];
+	_top = top;
 	_scroll.frame = self.bounds;
 	_scroll.contentInset = _timed ? UIEdgeInsetsMake(s.height * 0.4f, 0, s.height * 0.5f, 0) : UIEdgeInsetsMake(EDGE, 0, EDGE, 0);
 	_scroll.contentSize = CGSizeMake(s.width, y);
@@ -258,6 +318,9 @@ static NSString *no_lyrics(void)
 	CGFloat y = _scroll.contentOffset.y, h = _scroll.bounds.size.height;
 	if (!_top || h <= 0) return;
 	int from = [self rowAt:y - h], to = [self rowAt:y + 2 * h];
+	if (from == _from && to == _to) return;
+	_from = from;
+	_to = to;
 	for (NSNumber *k in [_shown allKeys])
 		if ([k intValue] < from || [k intValue] > to) {
 			UILabel *l = [_shown objectForKey:k];

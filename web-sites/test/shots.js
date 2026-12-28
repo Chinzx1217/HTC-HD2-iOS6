@@ -56,7 +56,7 @@ async function build(r, port) {
     });
     if (kind === 'before') p = p.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style)/gi, (_m, a, b, c) => a + old(b) + c).replace(/(\sstyle\s*=\s*")([^"]*)"/gi, (_m, a, b) => a + b.split(';').filter(x => norm(css.line(x)) === norm(x)).join(';') + '"');
     p = p.replace(/\u0001(\d+)\u0002/g, (_m, i) => marks[i]).replace(/<meta[^>]*Content-Security-Policy[^>]*>/gi, '').replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, m => m);
-    const head = '<base href="' + r.url + '">' + PRELUDE + (kind === 'after' ? '<script>' + repair.replace(/<\/script/g, '<\\/script') + '</script>' : '');
+    const head = '<base href="' + r.url + '">' + PRELUDE + (kind === 'after' ? '<script>' + repair.replace('location.hostname', () => JSON.stringify(new URL(r.url).hostname)).replace(/<\/script/g, '<\\/script') + '</script>' : '');
     files['/' + kind + '/' + r.key] = ['text/html; charset=utf-8', /<head\b[^>]*>/i.test(p) ? p.replace(/<head\b[^>]*>/i, m => m + head) : head + p];
   }
   return count;

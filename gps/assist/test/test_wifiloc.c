@@ -93,11 +93,11 @@ static int switch_test(void)
 	pass(2100);
 	OK("off while a scan runs: failed, no list, network gone within 2 s", answers == 1 && answer_error == E_IO && !answer && net_calls == 3 && !net_seen && power_calls == 2);
 	set_scan(2, 0);
-	pass(30000);
+	pass(61000);
 	OK("the late list is given to nobody", answers == 1);
 	services = 1;
 	pass(6000);
-	OK("on again: the list made meanwhile has no known age, new scan", scan() == 0 && commands == 2);
+	OK("on again: the list made meanwhile counts as old, new scan", scan() == 0 && commands == 2);
 	set_scan(3, 0);
 	pass(1000);
 	OK("on again: list", answers == 2 && !answer_error && answer);
@@ -211,24 +211,27 @@ int main(int argc, char **argv)
 	OK("10 s later: same list, no radio", scan() == 0 && commands == 1 && answers == 1);
 	pass(100);
 	OK("with its true age", answers == 2 && !answer_error && prop(0, "AGE")->number >= 10000 && prop(0, "AGE")->number <= 12000);
+	pass(40000);
+	OK("50 s: still the same list", scan() == 0 && commands == 1);
 	pass(15000);
 	OK("old list: new scan", scan() == 0 && commands == 2);
 	pass(30000);
-	OK("driver never finishes: failed", answers == 3 && answer_error == E_IO && !answer);
+	OK("driver never finishes: failed", answers == 4 && answer_error == E_IO && !answer);
+	pass(31000);
 	OK("next scan", scan() == 0 && commands == 3);
 	set_scan(9, -5);
 	pass(1000);
-	OK("scan with an error: failed", answers == 4 && answer_error == E_IO);
-	pass(20000);
+	OK("scan with an error: failed", answers == 5 && answer_error == E_IO);
+	pass(60000);
 	driver_refuses = 1;
 	OK("driver refuses", scan() == E_IO && commands == 4);
 	driver_refuses = 0;
-	OK("not again within 15 s", scan() == E_BUSY && commands == 4);
-	pass(16000);
+	OK("not again within a minute", scan() == E_BUSY && commands == 4);
+	pass(61000);
 	OK("then again", scan() == 0 && commands == 5);
 	set_status(2);
 	pass(1000);
-	OK("connection lost while waiting: failed, told", answers == 5 && answer_error == E_IO && power_calls == 2);
+	OK("connection lost while waiting: failed, told", answers == 6 && answer_error == E_IO && power_calls == 2);
 	set_status(JOINED);
 	pass(16000);
 	set_scan(10, 0);                                        /* somebody else scanned */
@@ -239,13 +242,13 @@ int main(int argc, char **argv)
 	int n = answers;
 	for (int i = 0; i < 3000; ++i) { static int g = 11; (void)scan(); if (pace.waiting == WL_SCAN) set_scan(g++, 0); pass(200); }
 	printf("      asked 5 times a second for 10 minutes: %d scans by the radio, %d answers\n", commands - before, answers - n);
-	OK("at most one scan in 15 s", commands - before <= 41 && answers - n > 100);
+	OK("at most one scan a minute", commands - before <= 11 && answers - n > 100);
 	OK("log has no address and no name", lines == 5 && !strstr(logged, "00:11") && !strstr(logged, "Made"));
 	while (pace.waiting) pass(100);
 	if (answer) CFRelease(answer);
 	answer = 0;
 	int left = alive;
-	for (int i = 0; i < 20; ++i) { (void)scan(); set_scan(5000 + i, 0); pass(20000); }
+	for (int i = 0; i < 20; ++i) { (void)scan(); set_scan(5000 + i, 0); pass(61000); }
 	if (answer) CFRelease(answer);
 	answer = 0;
 	OK("no memory lost", alive == left);

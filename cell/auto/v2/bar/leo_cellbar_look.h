@@ -4,7 +4,7 @@ typedef struct { int dev; unsigned short mode, nlink; leo_u64 ino; leo_u32 uid, 
 	leo_u64 size, blocks; int blksize; leo_u32 flags, gen; int spare; leo_u64 spares[2]; } CellStat;
 extern int lstat(const char *, CellStat *);
 extern int sysctlbyname(const char *, void *, leo_size *, void *, leo_size);
-extern leo_u32 notify_register_check(const char *, int *), notify_get_state(int, leo_u64 *);
+extern leo_u32 notify_register_check(const char *, int *), notify_get_state(int, leo_u64 *), notify_set_state(int, leo_u64);
 extern CFTypeRef CFDataCreate(CFAllocatorRef, const unsigned char *, CFIndex);
 extern CFTypeRef CFPropertyListCreateWithData(CFAllocatorRef, CFTypeRef, unsigned long, CFIndex *, CFTypeRef *);
 extern CFTypeID CFArrayGetTypeID(void), CFBooleanGetTypeID(void);
@@ -69,25 +69,58 @@ static int cell_plane(void)
 	return plane;
 }
 
-/* "Full Status Bar" is on and the library in SpringBoard runs (home1228\src\extras_choice.h): low byte = its version, 0x100 = it is off after a crash */
+/* "Maximum Smoothness" of the page HTC HD2 (work\smooth60, kern.leohd2 key 8). The kernel starts with it off, so it is given again after every start
+ * of the phone, once the GPU has started; if the kernel says no, again after a minute. wish -1 = nobody has touched the switch: nothing is done. */
+#include "leo_hd2.h"
+enum { SMOOTH_KEY = 8, SMOOTH_REST = 60 };
+static void smooth_follow(int wish)
+{
+	static int last = -1, rest;
+	struct leo_hd2_state s;
+	struct leo_hd2_set to = { LEO_HD2_VERSION, SMOOTH_KEY, wish == 1 };
+	leo_size n = sizeof s;
+	if (wish != last) rest = 0;
+	last = wish;
+	if (rest) { --rest; return; }
+	if (wish < 0 || sysctlbyname("kern.leohd2", &s, &n, 0, 0) || n != sizeof s || s.version != LEO_HD2_VERSION || !(s.have >> SMOOTH_KEY & 1)) return;
+	if ((int)(s.on >> SMOOTH_KEY & 1) == wish || (wish && s.note != LEO_NOTE_STARTED)) return;
+	if (sysctlbyname("kern.leohd2", 0, 0, &to, sizeof to)) rest = SMOOTH_REST;
+}
+
+/* The library in SpringBoard runs and shows the name of the Wi-Fi (home1228\src\extras_choice.h): version 1 with BarFull, version 2 with BarName,
+ * BarFull if that is not there. Low byte of the state = its version, 0x100 = it is off after a crash */
 static int cell_full(void)
 {
-	static int full, token;
+	static int full, name = -1, smooth = -1, token;                  /* -1 = not there */
 	static leo_bool registered;
 	static struct cell_file file = { CELL_SETTINGS, { 0, 0 }, 0 };
 	leo_u64 ready = 0;
 	CFTypeRef list = cell_plist(&file);
-	CFStringRef key = list ? CFStringCreateWithCString(0, "BarFull", LEO_CF_ASCII) : 0;
-	if (key) {
+	for (int i = 0; list && i < 3; ++i) {
+		CFStringRef key = CFStringCreateWithCString(0, i == 2 ? "Smooth" : i ? "BarName" : "BarFull", LEO_CF_ASCII);
+		if (!key) continue;
 		CFTypeRef v = CFDictionaryGetValue(list, key);
-		leo_i64 n = 0;
+		leo_i64 n = -1;
 		if (v && CFGetTypeID(v) == CFNumberGetTypeID() && !CFNumberIsFloatType(v)) (void)CFNumberGetValue(v, LEO_CF_SINT64, &n);
-		full = n == 1;
+		if (i == 2) smooth = n == 0 || n == 1 ? (int)n : -1;
+		else if (i) name = n == 0 || n == 1 ? (int)n : -1;
+		else full = n == 1;
 		CFRelease(key);
 	}
 	if (list) CFRelease(list);
+	smooth_follow(smooth);
 	if (!registered) registered = !notify_register_check("org.htcleo.hd2settings.extrasready", &token);
-	return full && registered && !notify_get_state(token, &ready) && (ready & 0xff) && !(ready & 0x100);
+	if (!registered || notify_get_state(token, &ready) || !(ready & 0xff) || (ready & 0x100)) return 0;
+	return (ready & 0xff) >= 2 && name >= 0 ? name : full;
+}
+
+/* the page HTC HD2 says "No SIM" only while this state is 1 */
+static void cell_tell(int absent)
+{
+	static int token, told = -1;
+	static leo_bool registered;
+	if (!registered) registered = !notify_register_check("org.htcleo.cell.nosim", &token);
+	if (registered && absent != told && !notify_set_state(token, (leo_u64)absent)) told = absent;
 }
 
 static struct leo_cell_state cell;
@@ -102,6 +135,9 @@ static int cell_fill(leo_u32 *data, int wifi)
 	if (sysctlbyname("kern.leocell", &cell, &n, 0, 0) || n != sizeof cell || cell.version != LEO_CELL_VERSION || !cell.have) (void)memset(&cell, 0, sizeof cell);
 	if (!registered) registered = !notify_register_check("org.htcleo.cell", &token);
 	if (!registered || notify_get_state(token, &says)) says = 0;
+	int absent = cell_absent(&cell);
+	if (!absent && cell.sim == LEO_CELL_SIM_NONE) cell.sim = LEO_CELL_SIM_UNKNOWN;
+	cell_tell(absent);
 	searched = cell_searches(&cell) ? searched + 1 : 0;
 	int full = cell_full(), any = cell_bar(data, &cell, cell_plane() || (cell.have && (says & CELL_SAYS_PLANE)), searched, wifi, cell_language());
 	if (any && wifi && full) cell_leave(data);

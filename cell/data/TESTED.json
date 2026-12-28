@@ -1,0 +1,17 @@
+{
+ "new": {
+  "leo-wifi-dhcp": "586aa2e39fe8a7802a522cc1493ba53451580fea37bc53eba5b22d526b399f63",
+  "leo-cell": "7cc392a0f04e35e8011d7add6d2cadce71ee72309f37d35a96efb576ce40b9fa"
+ },
+ "was": {
+  "leo-wifi-dhcp": [
+   "b7a9fd168dbdd77f1d11948aa30c4db92c89e3bdb58520a59cee68b3f027b980",
+   "ef442b3da8f40ed4e14df8d8e36e204c11d61741517dbd7d501cf6c3ccaf2a01",
+   "9371cb0b74fa35a0e48fa9e818ce6fae1b04bce026e87dca9c15dffde632ea90"
+  ],
+  "leo-cell": [
+   "bebb7f86a6f9d4fb425fa216d651110a7bbd9e570ca02579a8a8ba6d45722055",
+   "a84bb297d0e2c16f97f82d8077ffa6d36c4181d4f265127d0c6ab22e4000e285"
+  ]
+ }
+}

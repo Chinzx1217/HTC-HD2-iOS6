@@ -63,7 +63,7 @@ Steps:
 
 The way back: choose `XNU6P` in MAGLDR to start the old version. `python install.py G: --undo undo-….z` puts the old system image back.
 
-All steps, the known faults and what to do if it does not start are in the [release](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26). What you must supply yourself: [Files you must supply yourself](SUPPLY-FILES.md).
+All steps, the known faults and what to do if it does not start: [INSTALL](INSTALL.md). What you must supply yourself: [Files you must supply yourself](SUPPLY-FILES.md).
 
 > The phone saves the network it joins in `HD2WIFI.CFG` and your settings in `HD2SAVE.BIN`, in the root of the SD card. The first is as good as your Wi-Fi password: do not share these files.
 

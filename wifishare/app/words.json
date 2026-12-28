@@ -26,7 +26,8 @@
   "Pictures Received": "Pictures Received",
   "Songs Received": "Songs Received",
   "Texts Received": "Texts Received",
-  "Pictures Sent": "Pictures Sent"
+  "Pictures Sent": "Pictures Sent",
+  "Wi-Fi is interrupted. Sharing goes on when it is back.": "Wi-Fi is interrupted. Sharing goes on when it is back."
  },
  "zh-Hans": {
   "Wi-Fi Share": "Wi-Fi 分享",
@@ -55,7 +56,8 @@
   "Pictures Received": "收到的图片",
   "Songs Received": "收到的歌曲",
   "Texts Received": "收到的文字",
-  "Pictures Sent": "发出的图片"
+  "Pictures Sent": "发出的图片",
+  "Wi-Fi is interrupted. Sharing goes on when it is back.": "Wi-Fi 暂时断开，恢复后会继续分享。"
  },
  "zh-Hant": {
   "Wi-Fi Share": "Wi-Fi 分享",
@@ -84,7 +86,8 @@
   "Pictures Received": "收到的圖片",
   "Songs Received": "收到的歌曲",
   "Texts Received": "收到的文字",
-  "Pictures Sent": "傳出的圖片"
+  "Pictures Sent": "傳出的圖片",
+  "Wi-Fi is interrupted. Sharing goes on when it is back.": "Wi-Fi 暫時斷線，恢復後會繼續分享。"
  },
  "ja": {
   "Wi-Fi Share": "Wi-Fi共有",
@@ -113,6 +116,7 @@
   "Pictures Received": "受け取った写真",
   "Songs Received": "受け取った曲",
   "Texts Received": "受け取った文字",
-  "Pictures Sent": "送った写真"
+  "Pictures Sent": "送った写真",
+  "Wi-Fi is interrupted. Sharing goes on when it is back.": "Wi-Fiが切れています。戻ると共有を続けます。"
  }
 }

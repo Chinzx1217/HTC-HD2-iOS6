@@ -21,7 +21,7 @@ os.environ.update(HD2_PERSIST_CARD=CARD + '-sd.qcow2', HD2_GL_SLOT='6', HD2_SLOT
                   HD2_QEMU=os.environ.get('HD2_QEMU', r'X:\qemu\bin\qemu-system-arm.exe'))      # the small one (0.7 GB); -pair2 (2 GB) was used on 28 Dec 10:00
 if not os.path.exists(PICS + r'\start2-lock.png'):
     shutil.copyfile(W + r'\cydia\out\emu\pics\start2-lock.png', PICS + r'\start2-lock.png')
-BASE = r'D:/scratch\emu-base\virtual-sd.img'      # the common copy of qemu\sd\virtual-sd.img
+BASE = W + r'\qemu\sd\virtual-sd.img'      # only read, the test card lies over it
 KERNEL = os.environ.get('KERNEL', W + r'\out\zImage-B22-phone')
 HOSTS = (b'tile.openstreetmap.org', b'photon.komoot.io', b'routing.openstreetmap.de',
          # for helper "web": the pages of its list, only when a test opens them
@@ -100,6 +100,13 @@ elif a[:1] == ['run']:                                      # inner: QEMU with t
     e.OUT, e.DISK, e.N = OUT, OUT + r'\t-sd.qcow2', 6
     if os.environ.get('NET'):
         subprocess.Popen = h['Quiet']
+    if os.environ.get('KEEP'):                              # KEEP=1: what the phone writes stays on the card file (otherwise -snapshot)
+        plain = subprocess.Popen
+
+        class Keep(plain):                                  # a class, because others make subclasses of Popen
+            def __init__(self, argv, *a, **k):
+                super().__init__([x for x in argv if x != '-snapshot'] if isinstance(argv, list) else argv, *a, **k)
+        subprocess.Popen = Keep
     e.emulator(['run'] + a[1:])
 elif a and a[0] in ('start', 'attach', 'do', 'cut'):
     count = subprocess.run('tasklist /fo csv /nh', capture_output=True, text=True, errors='replace').stdout.count('qemu-system-arm')

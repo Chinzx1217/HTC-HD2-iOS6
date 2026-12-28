@@ -207,7 +207,7 @@ enum { RowDevices, RowPhotos, RowSongs, RowTexts, RowSent, RowsNow };
     ws_state _s;
     ws_host _host;
     int64_t _space;
-    int _beat, _error;
+    int _beat, _error, _gone;           // _gone: checks without a Wi-Fi address
     BOOL _front;
     CFAbsoluteTime _opened;
     UIProgressView *_bar;
@@ -260,16 +260,17 @@ enum { RowDevices, RowPhotos, RowSongs, RowTexts, RowSent, RowsNow };
 }
 - (void)look {
     if (!_front) return;
-    if (_beat++ % 4 == 0) {                     // every two seconds: Wi-Fi gone, or another address
+    if (_beat++ % 4 == 0) {                     // every two seconds: another address, or no Wi-Fi for more than 90 seconds. A short gap keeps the code and a half song.
         NSString *ip = WiFiAddress();
-        if (_ip && ![ip isEqualToString:_ip]) [self stop];
+        _gone = ip ? 0 : _gone + 1;
+        if (_ip && (ip ? ![ip isEqualToString:_ip] : _gone > 45)) [self stop];
         if (ip && !_ip) [self start:ip];
         _space = MAX(0, Space());
     }
     ws_look(&_s);
-    [UIApplication sharedApplication].idleTimerDisabled = _ip && (_s.active || _s.name[0] || CFAbsoluteTimeGetCurrent() - _opened < 180);
+    [UIApplication sharedApplication].idleTimerDisabled = _ip && (_s.devices || _s.name[0] || CFAbsoluteTimeGetCurrent() - _opened < 180);
     if (_s.name[0]) [_bar setProgress:_s.total ? (float)_s.done / _s.total : 0 animated:NO];
-    NSString *all = [NSString stringWithFormat:@"%@|%@|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d", _ip, _code, _s.port, _s.devices, _s.photos, _s.songs, _s.texts, _s.sent, _s.locked,
+    NSString *all = [NSString stringWithFormat:@"%@|%@|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d", _ip, _code, _s.port, _s.devices, _s.photos, _s.songs, _s.texts, _s.sent, _s.locked, _gone > 0,
                      (int)(_space >> 20), _s.name, _s.trouble, PhotosAllowed()];
     if ([all isEqualToString:_shown]) return;
     _shown = all;
@@ -289,7 +290,7 @@ enum { RowDevices, RowPhotos, RowSongs, RowTexts, RowSent, RowsNow };
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     switch (s) {
-        case SectionAddress: return _ip ? L(@"Open this address in the browser of a phone or computer on the same Wi-Fi, then type the code.") : _error ? L(@"Sharing could not start.") : L(@"Connect to a Wi-Fi network in Settings.");
+        case SectionAddress: return _ip && _gone ? L(@"Wi-Fi is interrupted. Sharing goes on when it is back.") : _ip ? L(@"Open this address in the browser of a phone or computer on the same Wi-Fi, then type the code.") : _error ? L(@"Sharing could not start.") : L(@"Connect to a Wi-Fi network in Settings.");
         case SectionCode: return _s.locked ? L(@"Too many wrong codes. Tap New Code.") : L(@"Works only while this screen is open. The connection is not encrypted: use it only on a Wi-Fi network you trust.");
         case SectionNow: return [ALAssetsLibrary authorizationStatus] == ALAuthorizationStatusDenied ? L(@"Wi-Fi Share may not use Photos. Allow it in Settings > Privacy > Photos.") :
             [self trouble] ?: _s.songs ? L(@"If Music is already open, close it in the app switcher to see the new songs.") : nil;

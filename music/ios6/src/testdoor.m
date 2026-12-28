@@ -2,6 +2,7 @@
  * emulated network, whether there is a new file; writes it beside the old one, renames it into place and ends the running program named with it.
  * It can reach the test gateway 10.0.2.100 only, an address that exists in the emulator alone.
  * Answer of the PC: 'F' u32 mode, u32 path length, u32 name length, u32 size, path, name, data;  or 'N' = nothing. */
+/* A second process prints the messages of the system log (SpringBoard, Music, mediaserverd ...) on the console, so that they are in the serial log. */
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -70,9 +71,43 @@ static void ask(void)
 	(void)close(s);
 }
 
+/* <asl.h> */
+typedef struct __aslmsg *aslmsg;
+typedef struct __aslresponse *aslresponse;
+extern aslmsg asl_new(uint32_t), aslresponse_next(aslresponse);
+extern int asl_set_query(aslmsg, const char *, const char *, uint32_t);
+extern const char *asl_get(aslmsg, const char *);
+extern aslresponse asl_search(void *, aslmsg);
+extern void asl_free(aslmsg), aslresponse_free(aslresponse);
+
+static void messages(void)
+{
+	unsigned long long last = 0;
+	int c = open("/dev/console", O_WRONLY | O_NOCTTY);
+	for (;; (void)sleep(2)) {
+		char from[32];
+		aslmsg q = asl_new(1), m;                               /* a query: number greater than the last one */
+		(void)snprintf(from, sizeof from, "%llu", last);
+		(void)asl_set_query(q, "ASLMessageID", from, 0x3 | 0x80);
+		aslresponse r = asl_search(0, q);
+		while (r && (m = aslresponse_next(r))) {
+			const char *n = asl_get(m, "ASLMessageID"), *who = asl_get(m, "Sender"), *text = asl_get(m, "Message"), *when = asl_get(m, "Time");
+			unsigned long long k = n ? strtoull(n, 0, 10) : 0;
+			if (k > last) last = k;
+			if (!who || !text || !strcmp(who, "kernel") || !strcmp(who, "leo-music")) continue;
+			char line[1100];
+			int l = snprintf(line, sizeof line, "ASL %s %s: %.900s\n", when ? when : "", who, text);
+			(void)write(c, line, (size_t)(l < (int)sizeof line ? l : (int)sizeof line - 1));
+		}
+		if (r) aslresponse_free(r);
+		asl_free(q);
+	}
+}
+
 int main(void)
 {
 	(void)signal(SIGPIPE, SIG_IGN);
+	if (!fork()) messages();
 	for (;;) {
 		ask();
 		(void)sleep(3);

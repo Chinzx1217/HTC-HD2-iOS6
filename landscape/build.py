@@ -1,4 +1,4 @@
-"""build.py [test]   the one Music~iphone for all: switches\\nowplaying\\src\\music.m + bgplay\\edits.py + EDITS below + flow.m + lyrics\\lyrics.m, lrc.c
+"""build.py [test | smooth]   the one Music~iphone for all: switches\\nowplaying\\src\\music.m + bgplay\\edits.py + EDITS below + flow.m + lyrics\\lyrics.m, lrc.c
 -> landscape\\src\\music.m -> landscape\\out\\Music~iphone (test: out\\Music~test, with lines in the log). music\\build_music.py does the work."""
 import ctypes
 import hashlib
@@ -10,6 +10,7 @@ sys.dont_write_bytecode = True
 H = Path(__file__).resolve().parent
 W = H.parent
 TEST = 'test' in sys.argv
+SMOOTH = 'smooth' in sys.argv         # with the edits of smooth.py -> out\\Music~smooth, not yet seen running
 WORDS = (W / 'lyrics/lyrics.m').is_file() and (W / 'lyrics/lyrics.h').is_file()
 sys.path.insert(0, str(W / 'bgplay'))
 import edits  # noqa: E402
@@ -142,13 +143,17 @@ static NSData *CoverData(NSString *path) {
     ('	[_window makeKeyAndVisible];\n', '	[_window makeKeyAndVisible];\n	flow = [[Flow alloc] init];\n	[flow watch];\n'),
 ]
 
+if SMOOTH:
+    import smooth
+    EDITS += smooth.EDITS
+SRC = 'music-smooth.m' if SMOOTH else 'music.m'
 t = edits.apply((W / 'switches/nowplaying/src/music.m').read_bytes().decode('utf-8').replace('\r\n', '\n'))
 for old, new in EDITS:
     if t.count(old) != 1:
         raise SystemExit('landscape: this place is there %d times: %r' % (t.count(old), old[:90]))
     t = t.replace(old, new)
 (H / 'src').mkdir(exist_ok=True)
-(H / 'src/music.m').write_bytes(t.encode('utf-8'))
+(H / 'src' / SRC).write_bytes(t.encode('utf-8'))
 
 # build_music.py with more than one source file; its file is not changed
 path = W / 'music/build_music.py'
@@ -174,6 +179,6 @@ for old, new in (
     b = b.replace(old, new)
 g = {'FLAGS': ['-DFLOWLOG'] if TEST else [], '__name__': 'landscape','__file__': str(path)}
 exec(compile(b, str(path), 'exec'), g)
-name = 'Music~test' if TEST else 'Music~iphone'
-g['build']('music.m', name, 200000, 'org.htcleo.music')
+name = 'Music~smooth' if SMOOTH else 'Music~test' if TEST else 'Music~iphone'
+g['build'](SRC, name, 200000, 'org.htcleo.music')
 print('lyrics', 'in' if WORDS else 'NOT in', hashlib.sha256((H / 'out' / name).read_bytes()).hexdigest())

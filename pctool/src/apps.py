@@ -1,7 +1,9 @@
 """Apps: list, install from an .ipa file, remove.
 
-An app goes into /Applications, the place where Cydia of this port runs from. PLACE = "user" would give it a folder of its own like one from
-iTunes (/private/var/mobile/Applications/<number>/ with Documents, Library, tmp and NAME.app); that has not been tried on the phone.
+An app gets a folder of its own like one from iTunes: /private/var/mobile/Applications/<number>/ with Documents, Library, tmp and NAME.app.
+Then iOS takes it for a "user" app: it can be deleted on the phone (hold the icon, X), with everything it saved. PLACE = "system" is the old way,
+/Applications, where Cydia of this port runs from; no X there. An app that went there is moved when it is installed again; what it saved
+is in the common /private/var/mobile and is not taken along. Neither place has been tried on the phone.
 iOS keeps a list of all apps; it is taken away, so iOS makes it again at the next start and the new icon is on the home screen.
 Refused, with nothing written: apps from the App Store (encrypted), apps for newer iOS or other processors, files changed after signing."""
 import io
@@ -19,8 +21,8 @@ from card import Problem
 MINE, SYSTEM = '/private/var/mobile/Applications', '/Applications'
 CACHES = '/private/var/mobile/Library/Caches'
 LISTS = (CACHES + '/com.apple.mobile.installation.plist', CACHES + '/com.apple.LaunchServices-045.csstore')
-PLACE = 'system'                                # or 'user', see above
-MARK = 'HD2-Songs.plist'                        # in an app that went into /Applications; only such ones can be removed there
+PLACE = 'user'                                  # or 'system', see above
+MARK = 'HD2-Songs.plist'                        # in an app that went into /Applications (older version); only such ones can be removed there
 NEWEST = (6, 1, 6)
 
 

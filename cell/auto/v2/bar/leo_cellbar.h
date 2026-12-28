@@ -5,7 +5,8 @@
  *   airplane mode                     nothing: SpringBoard shows the plane
  *   nobody has asked the modem        No Service (no mobile part in the kernel, the SIM start is off or has not begun, no answer)
  *   the radio is off                  No Service
- *   no card, card locked, not usable  No SIM, Locked SIM, Invalid SIM
+ *   no card (see cell_absent)         No SIM
+ *   card locked, not usable           Locked SIM, Invalid SIM
  *   registered                        the name the network gives
  *   it searches                       Searching…, at most CELL_SEARCH seconds in a row, then No Service
  *   refused, or not searching         No Service
@@ -40,6 +41,18 @@ static int cell_searches(const struct leo_cell_state *s)
 {
 	return cell_known(s) && s->sim == LEO_CELL_SIM_READY && !cell_there(s->voice) && !cell_there(s->data) && s->voice != LEO_CELL_REG_DENIED
 		&& (s->voice == LEO_CELL_REG_SEARCHING || s->data == LEO_CELL_REG_SEARCHING);
+}
+
+/* Once a second. The modem says "no card" also while the radio is off (the card has no power then) and may say it before it has read the card.
+ * So it counts only with the radio on, in three separate answers in a row over a minute; until then No Service. An answer is new when its age falls. */
+static int cell_absent(const struct leo_cell_state *s)
+{
+	static unsigned answers, seconds;
+	static int age;
+	if (!cell_known(s) || s->radio != LEO_CELL_RADIO_ON || s->sim != LEO_CELL_SIM_NONE) return answers = seconds = 0;
+	if (!answers || s->age < age) ++answers;
+	age = s->age;
+	return ++seconds >= 60 && answers >= 3;
 }
 
 /* Adds to the message. plane = airplane mode; searched = seconds in a row that cell_searches(). Returns 0 = nothing added. */

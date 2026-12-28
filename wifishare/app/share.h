@@ -28,8 +28,8 @@ typedef struct {
 } ws_host;
 
 typedef struct {
-    int port, devices, photos, songs, texts, sent;      // devices: signed in and heard of in the last minute
-    int locked, active;                 // active: somebody was here in the last two minutes
+    int port, devices, photos, songs, texts, sent;      // devices: signed in and heard of in the last two and a half minutes
+    int locked;
     char name[128];                     // what is arriving now; empty = nothing
     int64_t done, total;
     char trouble[16];                   // last refusal: "space" "size" "type" "broken" "photos" ...; empty = none

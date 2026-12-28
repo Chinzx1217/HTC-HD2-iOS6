@@ -7,8 +7,8 @@
 #ifndef WIFILOC_PACE_H
 #define WIFILOC_PACE_H
 
-enum { WL_FRESH = 20000,        /* a list younger than this answers without the radio */
-       WL_GAP = 15000,          /* from one start of the radio to the next */
+enum { WL_FRESH = 60000,        /* a list younger than this answers without the radio */
+       WL_GAP = 60000,          /* from one start of the radio to the next */
        WL_LIMIT = 25000,        /* the driver gives a scan up after 20 s */
        WL_LOOK = 5000,          /* time between two looks while nothing waits */
        WL_LOOK_BUSY = 500 };    /* and while locationd waits */

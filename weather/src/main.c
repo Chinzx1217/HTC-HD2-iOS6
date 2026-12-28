@@ -13,6 +13,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <syslog.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -24,6 +25,19 @@ enum { ALL = 50, WAIT_FOR_NET = 20, STEP = 15, MOST = 1 << 20 };
 
 static time_t start;
 static struct link { int fd; char host[64]; } net = { -1, "" };
+
+static int failed, why;                 /* why = what the last try to connect ended with; 0 = no answer in time */
+static const char *stage = "";
+
+void leo_note(const char *what, const char *host, int number)
+{
+	failed = 1;
+#ifdef LEO_TEST_PORT
+	fprintf(stderr, "leo-weather: %s %s %d\n", what, host, number);
+#else
+	syslog(LOG_NOTICE, "leo-weather: %s %s %d", what, host, number);
+#endif
+}
 
 static void hang_up(void)
 {
@@ -45,19 +59,25 @@ static int dial(const char *host)
 	int fd = -1;
 	memset(&hints, 0, sizeof hints);
 	hints.ai_socktype = SOCK_STREAM;
+	stage = "no address";
 #ifdef LEO_TEST_PORT
 	(void)host;
-	if (getaddrinfo("127.0.0.1", getenv("LEO_TEST_PORT"), &hints, &list)) return -1;
+	if ((why = getaddrinfo("127.0.0.1", getenv("LEO_TEST_PORT"), &hints, &list))) return -1;
 #else
-	if (getaddrinfo(host, "80", &hints, &list)) return -1;
+	if ((why = getaddrinfo(host, "80", &hints, &list))) return -1;
 #endif
+	stage = "no connection";
 	for (a = list; a && fd < 0; a = a->ai_next) {
 		int error = 0;
 		socklen_t n = sizeof error;
-		if ((fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol)) < 0) continue;
+		if ((fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol)) < 0) { why = errno; continue; }
 		fcntl(fd, F_SETFL, O_NONBLOCK);
 		if (connect(fd, a->ai_addr, a->ai_addrlen) && (errno != EINPROGRESS || !ready(fd, POLLOUT, STEP) ||
-		    getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &n) || error)) { close(fd); fd = -1; }
+		    getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &n) || error)) {
+			why = error ? error : errno == EINPROGRESS ? 0 : errno;
+			close(fd);
+			fd = -1;
+		}
 	}
 	freeaddrinfo(list);
 	return fd;
@@ -179,7 +199,7 @@ static int fetch(void *context, const char *host, const char *path, char **body,
 		if (net.fd < 0 || strcmp(net.host, host)) {
 			hang_up();
 			while ((net.fd = dial(host)) < 0) {
-				if (time(NULL) - start >= WAIT_FOR_NET) return 0;
+				if (time(NULL) - start >= WAIT_FOR_NET) { leo_note(stage, host, why); return 0; }
 				sleep(2);
 			}
 			snprintf(net.host, sizeof net.host, "%s", host);
@@ -192,10 +212,14 @@ static int fetch(void *context, const char *host, const char *path, char **body,
 		int status = !q.bad && put(net.fd, q.p, q.n) ? answer(&t, body, length) : 0;
 		text_free(&q);
 		text_free(&t);
-		if (status) return status;
+		if (status) {
+			if (status != 200) leo_note("HTTP", host, status);
+			return status;
+		}
 		hang_up();
 		fresh++;                                      /* an old connection that was closed gets one new one, a new one none */
 	}
+	leo_note("no whole answer", host, 0);
 	return 0;
 }
 
@@ -220,7 +244,8 @@ int main(void)
 	if (!leo_weather_answer(&w, path + 1, &out)) return 1;                /* closed without an answer: the app sees a network error */
 	text_fmt(&head, "HTTP/1.1 200 OK\r\nContent-Type: text/xml; charset=utf-8\r\nContent-Length: %lu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
 	         (unsigned long)out.n);
-	return !(put(1, head.p, head.n) && put(1, out.p, out.n));
+	if (!put(1, head.p, head.n) || !put(1, out.p, out.n)) return 1;
+	return failed ? 2 : 0;                                                /* answered, but not with everything: launchd's line shows it */
 }
 
 #ifdef __APPLE__

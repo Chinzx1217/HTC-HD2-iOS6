@@ -6,6 +6,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, r'X:\tools')
+import heavy_line  # noqa: E402
+
 FILE = r'E:\Tools\HEAVY-JOB.txt'
 k = ctypes.windll.kernel32
 k.SetPriorityClass(ctypes.c_void_p(-1), 0x40)
@@ -40,6 +43,8 @@ def free_mb():
 
 def others():
     """HD2 lines in the way: for a short compile an emulator is not"""
+    if os.environ.get('HD2_NOW'):                           # the coordinator said: now, beside the others
+        return []
     return [x for x in lines() if x.startswith('HD2') and x != line and (big or 'emulator' not in x)]
 
 
@@ -52,18 +57,15 @@ if not big:
 while True:
     if time.time() > end:
         sys.exit('waited five hours')
-    if others() or free_mb() < 4096 or (big and load() > 85):
+    if others() or free_mb() < int(os.environ.get('HD2_MB', 4096)) or (big and load() > 85):
         time.sleep(15)
         continue
-    old = lines()
-    with open(FILE, 'a', encoding='utf-8') as f:
-        f.write(line + '\n')
+    heavy_line.add(line)
     time.sleep(1)
     if not others():
         break
-    keep = [x for x in lines() if x != line]                # somebody was faster
-    with open(FILE, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(keep) + '\n')
+    heavy_line.remove(line)                                 # somebody was faster
+    time.sleep(15)
 print(time.strftime('%H:%M:%S'), 'my turn', flush=True)
 try:
     for job in rest:
@@ -72,9 +74,4 @@ try:
         if r.returncode:
             sys.exit(1)
 finally:
-    keep = [x for x in lines() if x != line and x.strip()]
-    if keep:
-        with open(FILE, 'w', encoding='utf-8') as f:
-            f.write('\n'.join(keep) + '\n')
-    elif os.path.exists(FILE):
-        os.remove(FILE)
+    heavy_line.remove(line)

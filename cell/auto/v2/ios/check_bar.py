@@ -40,4 +40,7 @@ subprocess.run([GCC, '-c', '-std=gnu11', '-O1', '-fno-builtin', '-Wall', '-Wno-p
 subprocess.run([GCC, '-std=gnu11', '-O1', '-fno-builtin', '-Wall', '-Wno-pointer-to-int-cast', '-I', CELL, '-static', '-o', T + r'\test_bar.exe', HERE + r'\test_bar.c', T + r'\new.o'], env=env, check=True)
 r = subprocess.run([T + r'\test_bar.exe'], capture_output=True, encoding='utf-8', timeout=120, env=env)
 print('test_bar:', r.stdout.strip())
-sys.exit(r.returncode)
+subprocess.run([GCC, '-std=gnu11', '-O1', '-fno-builtin', '-Wall', '-Wno-unused-function', '-Wno-builtin-declaration-mismatch', '-I', SRC, '-static', '-o', T + r'\test_picture.exe', HERE + r'\test_picture.c'], env=env, check=True)
+p = subprocess.run([T + r'\test_picture.exe'], capture_output=True, encoding='utf-8', timeout=60, env=env)
+print('test_picture:', p.stdout.strip())
+sys.exit(r.returncode or p.returncode)

@@ -8,16 +8,31 @@ The first package is the [release of 25 December 2026](https://github.com/Chinzx
 
 ## 28 December 2026
 
-Source only, no new package yet. What was tested is in the table of [SOURCE-STATUS](SOURCE-STATUS.md); most of it is **not confirmed on the phone**.
+Source only, no new package yet. What was tested is in the table.
 
-- Power off: normal shutdown again instead of the red screen (`shutdown/`).
-- Wi-Fi: saved networks on a page of their own, and another saved network is joined when one is lost (`wifi-1228/`).
-- Home screen and status bar: icons in the right shape; seconds, five dock icons and page effects as options (`home1228/`).
-- SIM: starts by itself, with a switch, 2G / 3G and a search for networks (`cell/auto/`, `cydia/apn-carriers/`). Calls, SMS and data still do not work.
-- Radio, Maps, Weather, Music and Compass: closer to iOS 6 and smoother (`fm/`, `maps/next/`, `weather/yahoo/`, `music/ios6/`, `compass/smooth/`).
-- Safari: search engines that answer and repairs for new pages (`web-sites/`).
-- Start, saving and standby: `bootfast/`, `multiwrite/`, `standby3/`.
-- PC tool for songs, pictures and IPA files (`pctool/`).
+| Part | Change | Tested |
+|---|---|---|
+| Power off | no red screen after the slider; the phone waits until everything is saved | emulator |
+| Start | the display service starts only once | emulator |
+| Wi-Fi | Saved Networks is a page of its own, networks out of range can be tapped; a lost network is replaced by another saved one, otherwise nothing changes | PC test |
+| Status bar | an old and a new style; seconds, Wi-Fi name, signal number, weather, battery percent and speed, each with a switch; a wheel while something loads | emulator |
+| Home screen | icons in the right shape; dock of five; 19 page effects; delete your own apps with the X; hide apps | emulator |
+| Flip clock | clock and weather on the home screen, with seconds if you like; its pictures are not in the package, so its switch does not appear | not tried |
+| Lock screen | lyrics of the song that plays | not tried |
+| Restart the home screen | in Extras, without a restart of the phone | emulator |
+| Compass | turns smoothly and does not swing back | PC test |
+| Radio | the frequency is in the middle, the menu no longer waits for the chip; still no station | PC test |
+| Maps and Weather | closer to the look of iOS 6 | PC test |
+| Safari | searches with DuckDuckGo, Bing can be chosen | PC test |
+| Camera | a slow preview; says that this phone has no front camera | not tried |
+| Music | our own player: landscape player, up to three lines of lyrics; stutters while a song plays | our phone |
+| Wi-Fi Share | a new page; one photo was empty after power off in the emulator, cause unknown | our phone |
+| Standby | two timers fewer with the screen off; the saving is not measured | not tried |
+| PC tool | songs, pictures and IPA files that are not encrypted; also for cards with permanent storage | not tried |
+
+"Emulator" means that it was seen in the emulator on a PC, which is no proof for the phone. Does not work yet: radio reception, focus, video and flash of the camera, sync with iTunes. Calls, messages and data with a SIM card are not confirmed to work.
+
+Only on our own phone, it cannot go into the package: the pictures of the flip clock and Apple's pictures of AssistiveTouch and Weather. Permanent storage, Cydia and Bluetooth are not in the package either.
 
 ## 26 December 2026, evening: Mobile Data page
 

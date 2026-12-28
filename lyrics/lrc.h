@@ -3,7 +3,10 @@
 #define HD2_LRC_H
 #include <stddef.h>
 
-typedef struct { int ms; char *text; } hd2_lyr_line;    /* UTF-8; the lines of one moment (words and translation) are one entry, with \n between */
+/* UTF-8. The lines of one moment (words, how they are spoken, translation) are one entry, with \n between, in the order of the file; the
+ * first three of them. A moment = the same time, or nearly: see lrc.c. */
+enum { HD2_LYR_TOGETHER = 3 };
+typedef struct { int ms; char *text; } hd2_lyr_line;
 
 /* Lines sorted by time, or 0 if the text has no times. Free with hd2_lyr_free. */
 int hd2_lyr_parse(const char *utf8, size_t n, hd2_lyr_line **out);

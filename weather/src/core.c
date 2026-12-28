@@ -322,6 +322,7 @@ static int place_by_id(const struct leo_weather *w, uint32_t geo, const char *la
 	snprintf(path, sizeof path, "/v1/get?id=%u&language=%s", geo, lang);
 	int status = w->fetch(w->context, SEARCH_HOST, path, &body, &n);
 	int ok = status == 200 && json_read(&j, body, n) && place_from(&j, 0, p);
+	if (status == 200 && !ok) leo_note("city not readable", "", 0);
 	free(j.v);
 	free(body);
 	return ok ? 1 : status ? 0 : -1;
@@ -422,7 +423,8 @@ static int city_xml(const struct json *j, int at, const struct place *p, struct 
 		text_fmt(&a, "<day dayOfWeek=\"%d\" poP=\"%d\"><temp high=\"%d\" low=\"%d\"/><condition code=\"%d\"/></day>",
 		         (days_since_1970(y, m, d) + 4) % 7 + 1, whole(pop), whole(high), whole(low), condition((int)code, 1));
 	}
-	text_str(&a, "</forecast><extended_forecast_url>" SITE "</extended_forecast_url></location>");
+	/* inside <forecast>: Apple looks nowhere else, and a city without this link is saved without its weather */
+	text_str(&a, "<extended_forecast_url>" SITE "</extended_forecast_url></forecast></location>");
 
 	text_str(&b, "<location");
 	attribute(&b, "woeid", p->id);
@@ -469,7 +471,10 @@ static int forecast(const struct leo_weather *w, const struct place *p, int n, s
 		         "&forecast_days=%d&timezone=auto", DAYS);
 		status = path.bad ? 0 : w->fetch(w->context, FORECAST_HOST, path.p, &body, &length);
 		if (status == 200 && json_read(&j, body, length))
-			for (int i = 0; i < n; i++) city_xml(&j, j.v[0].kind == '[' ? item(&j, 0, i) : i ? -1 : 0, p + i, &now, &hours);
+			for (int i = 0; i < n; i++) {
+				if (!city_xml(&j, j.v[0].kind == '[' ? item(&j, 0, i) : i ? -1 : 0, p + i, &now, &hours)) leo_note("value missing, city", "", i + 1);
+			}
+		else if (status == 200) leo_note("weather not readable", "", (int)length);
 	}
 	if (status && !now.n) text_str(out, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<query><results/></query>\n");      /* the app calls that a failed update */
 	else if (status) {
@@ -537,7 +542,7 @@ static int search(const struct leo_weather *w, const struct lists *l, const char
 				if (!twice) found[n++] = p;
 				only = 1;
 			}
-	}
+	} else if (status == 200) leo_note("search not readable", "", (int)length);
 	text_str(out, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<query><results>");
 	for (int i = 0; i < n; i++) {
 		text_str(out, "<location");
@@ -603,6 +608,7 @@ int leo_weather_answer(const struct leo_weather *w, const char *query, struct te
 				unsigned long long number = strtoull(id, NULL, 10);
 				uint32_t geo = number > OWN_ID && number < 2ull * OWN_ID ? (uint32_t)(number - OWN_ID) : number < OWN_ID ? from_woeid(&l, (uint32_t)number) : 0;
 				int r = geo ? place_by_id(w, geo, lang, place + n) : 0;
+				if (!geo) leo_note("city unknown, digits", "", (int)k);
 				lost = r < 0;
 				if (r < 1) continue;
 				strcpy(place[n].id, id);              /* the app looks for the number it asked with */

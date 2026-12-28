@@ -10,9 +10,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-k = ctypes.windll.kernel32                                      # below normal, for the compiler too
+k = ctypes.windll.kernel32                                      # idle, for the compiler too
 k.GetCurrentProcess.restype = ctypes.c_void_p
-k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x4000)
+k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x40)
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent / 'wifi-panel' / 'tools'))
 import build as wb  # noqa: E402

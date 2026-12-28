@@ -122,7 +122,10 @@ def on_card(k):
     have = apps.look(k)[0]
     say('listed', [a[0] for a in have if a not in first] == ['org.example.hd2test'])
     with k.reading() as (_f, v):
-        top = '/Applications/Test.app'
+        home, = [a[4] for a in apps.found(v) if a[0] == 'org.example.hd2test']
+        top = home + '/Test.app'
+        say('a folder of its own, all of it of the user mobile', home.startswith(apps.MINE + '/') and [r['name'] for r in v.listdir(home)] and
+            all(v.perms(v.lookup(home + p))['uid'] == 501 for p in ('', '/Documents', '/Library/Caches', '/Library/Preferences', '/tmp', '/Test.app', '/Test.app/Test')))
         say('program read back, may run', v.read_file(top + '/Test') == signed and struct.unpack_from('>H', v.lookup(top + '/Test')['raw'], 42)[0] & 0o7777 == 0o755)
         say('list of apps is made again', not any(r['name'] == 'com.apple.mobile.installation.plist' for r in v.listdir(apps.CACHES)))
     say('newer one replaces it', apps.install(k, ipa(signed, CFBundleShortVersionString='1.1'))[1:] == ('1.1', True) and len(apps.look(k)[0]) == len(have))
@@ -135,6 +138,12 @@ def on_card(k):
     say('removed', apps.look(k)[0] == first)
     k.undo(k.last())
     say('undo', len(apps.look(k)[0]) == len(have))
+    apps.remove(k, ['org.example.hd2test'])
+    apps.install(k, ipa(signed), place='system')
+    say('one in the old place is moved', apps.install(k, ipa(signed))[2] is True)
+    with k.reading() as (_f, v):
+        say('and is there once', [a[4].startswith(apps.MINE + '/') for a in apps.found(v) if a[0] == 'org.example.hd2test'] == [True] and
+            not any(r['name'] == 'Test.app' for r in v.listdir('/Applications')))
 
 
 if __name__ == '__main__':

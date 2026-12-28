@@ -1,10 +1,11 @@
-/* See lrc.h. The rules for the lines (several times in front, words of one moment together, 20 ms) are those of the owner's iPad app. */
+/* See lrc.h. The rules for the lines (several times in front, words of one moment together, 20 ms) are those of the owner's iPad app.
+ * Added: a translation whose times are rounded otherwise (100 ms), the order of the file inside a moment, three texts at most. */
 #include "lrc.h"
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-enum { TEXT_MAX = 1 << 20, LINES_MAX = 5000, SAME = 20 };
+enum { TEXT_MAX = 1 << 20, LINES_MAX = 5000, SAME = 20, NEAR = 100 };
 
 static int digit(char c) { return c >= '0' && c <= '9'; }
 
@@ -71,6 +72,20 @@ static int earlier(const void *x, const void *y)
 	return a->order - b->order;
 }
 
+static int before(const void *x, const void *y) { return ((const raw *)x)->order - ((const raw *)y)->order; }
+
+/* The end of the moment that begins at `i`. Up to SAME: always one. Up to NEAR: too, but not where lines follow each other that
+ * quickly (the next or the last one is as near), and not two moments that have a translation each. */
+static int moment(const raw *all, int count, int i)
+{
+	int same = i, near, k;
+	while (same < count && all[same].ms - all[i].ms <= SAME) ++same;
+	for (near = same; near < count && all[near].ms - all[i].ms <= NEAR; ++near) ;
+	if (near == same || (near < count && all[near].ms - all[near - 1].ms <= NEAR) || (i && all[i].ms - all[i - 1].ms <= NEAR)) return same;
+	for (k = same + 1; same - i > 1 && k < near; ++k) if (all[k].ms - all[k - 1].ms <= SAME) return same;
+	return near;
+}
+
 int hd2_lyr_parse(const char *p, size_t n, hd2_lyr_line **out)
 {
 	const char *end;
@@ -124,22 +139,31 @@ done:
 	if (!count) { free(all); return 0; }
 	qsort(all, (size_t)count, sizeof(raw), earlier);
 	hd2_lyr_line *lines = calloc((size_t)count, sizeof *lines);
-	for (int i = 0; i < count; ++i) {
-		hd2_lyr_line *l = made ? &lines[made - 1] : 0;
-		if (!lines) { free(all[i].text); continue; }
-		if (l && all[i].ms - l->ms <= SAME) {
-			size_t x = strlen(l->text), y = strlen(all[i].text);
-			char *both = realloc(l->text, x + y + 2);
-			if (both) {
-				both[x] = '\n';
-				memcpy(both + x + 1, all[i].text, y + 1);
-				l->text = both;
-			}
-			free(all[i].text);
-		} else {
-			lines[made].ms = all[i].ms;
-			lines[made++].text = all[i].text;
+	for (int i = 0, end; i < count; i = end) {
+		size_t size = 0;
+		int ms = all[i].ms, k, n = 0;
+		const char *kept[HD2_LYR_TOGETHER];
+		end = moment(all, count, i);
+		qsort(all + i, (size_t)(end - i), sizeof(raw), before);         /* the original stands first in the file */
+		for (k = i; k < end && n < HD2_LYR_TOGETHER; ++k) {
+			int twice = 0;
+			for (int o = 0; o < n; ++o) twice |= !strcmp(kept[o], all[k].text);
+			if (twice) continue;
+			kept[n++] = all[k].text;
+			size += strlen(all[k].text) + 1;
 		}
+		char *both = lines ? malloc(size) : 0, *o = both;
+		for (k = 0; both && k < n; ++k) {
+			size_t x = strlen(kept[k]);
+			memcpy(o, kept[k], x);
+			o[x] = k + 1 < n ? '\n' : 0;
+			o += x + 1;
+		}
+		if (both) {
+			lines[made].ms = ms;
+			lines[made++].text = both;
+		}
+		for (k = i; k < end; ++k) free(all[k].text);
 	}
 	free(all);
 	for (int i = 0; i < made; ++i) {                                /* a positive offset shows the words earlier */

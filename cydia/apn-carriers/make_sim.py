@@ -1,4 +1,5 @@
-r"""make_sim.py [MODULE ...]   the page HTC HD2 with the SIM start -> v2\out\panel, v2\TESTED.json, with make.py of this folder (only read; its out and TESTED.json
+r"""make_sim.py [MODULE ...]   the page HTC HD2 with the SIM start -> ..\apn-next\out\panel, ..\apn-next\TESTED.json
+(HD2_PAGE=NAME: another folder; never ..\apn-sim, that is the page A819B5B9 on the phone), with make.py of this folder (only read; its out and TESTED.json
 stay what is on the phone). Order: the page of common2-songs has to come out as it was; then the page on the phone (6A7A512A) from its four modules; only then
 the new one, with sim_edits.py in place of carrier_edits.py and the MODULEs of other helpers after it. Idle; ends if out\BUILD.lock is there."""
 import ctypes
@@ -10,7 +11,9 @@ sys.dont_write_bytecode = True
 ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x40)
 S = os.path.dirname(os.path.abspath(__file__))
 W = os.path.dirname(os.path.dirname(S))
-V2 = os.path.dirname(S) + r'\apn-sim'           # only output; as deep below work as this folder, the tools and the #include count on it
+V2 = os.path.dirname(S) + '\\' + os.environ.get('HD2_PAGE', 'apn-next')     # only output; as deep below work as this folder, the tools and the #include count on it
+if os.path.normcase(os.path.abspath(V2)) in [os.path.normcase(os.path.dirname(S) + x) for x in (r'\apn-sim', r'\apn-carriers', r'\apn', r'\switch')]:
+    sys.exit('that folder holds a page that is needed')
 os.makedirs(V2, exist_ok=True)
 tool = S + r'\make.py'
 with open(tool, encoding='utf-8') as f:
