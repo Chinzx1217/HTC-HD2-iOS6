@@ -1,0 +1,22 @@
+"""Texts of the page Extras: English, simplified, traditional Chinese, Japanese. Words of the helper "home", 28 Dec."""
+EXTRA = {
+    'EXTRA_TITLE': ('Extras', '额外功能', '額外功能', '追加機能'),
+    'EXTRA_NOT_HERE': ('The system on this phone does not have these features yet.', '这台手机目前的系统还没有这些功能。', '這部手機目前的系統還沒有這些功能。', 'この電話の現在のシステムには、まだこれらの機能がありません。'),
+    'EXTRA_STOPPED': ('SpringBoard ended unexpectedly. The extras are off until it starts again.', 'SpringBoard 意外结束，额外功能暂时关闭，下次启动时恢复。', 'SpringBoard 意外結束，額外功能暫時關閉，下次啟動時恢復。',
+                      'SpringBoardが予期せず終了したため、追加機能は次の起動までオフです。'),
+    'EXTRA_STATUS': ('Status Bar', '状态栏', '狀態列', 'ステータスバー'),
+    'EXTRA_SECONDS': ('Seconds in Clock', '时钟显示秒数', '時鐘顯示秒數', '時計に秒を表示'),
+    'EXTRA_BAR': ('Full Status Bar', '完整状态栏', '完整狀態列', 'ステータスバーを詳しく表示'),
+    'EXTRA_BAR_NOTE': ('Full Status Bar shows the Wi-Fi name and signal, the temperature saved by Weather and the battery percentage.', '“完整状态栏”会显示 Wi-Fi 名称与信号、“天气”保存的温度和电池百分比。',
+                       '「完整狀態列」會顯示 Wi-Fi 名稱與訊號、「天氣」儲存的溫度和電池百分比。', '「ステータスバーを詳しく表示」では、Wi-Fiの名前と電波、「天気」に保存された気温、バッテリー残量を表示します。'),
+    'EXTRA_HOME': ('Home Screen', '主屏幕', '主畫面', 'ホーム画面'),
+    'EXTRA_PAGES': ('Page Effect', '翻页效果', '翻頁效果', 'ページ切り替え効果'),
+    'EXTRA_PAGES_NONE': ('None', '无', '無', 'なし'),
+    'EXTRA_PAGES_FLIP': ('Flip', '翻转', '翻轉', '回転'),
+    'EXTRA_PAGES_CUBE': ('Cube', '立方体', '立方體', 'キューブ'),
+    'EXTRA_PAGES_CARDS': ('Cards', '卡片', '卡片', 'カード'),
+    'EXTRA_PAGES_SHRINK': ('Shrink', '缩小', '縮小', '縮小'),
+    'EXTRA_DOCK': ('Five Icons in Dock', 'Dock 放五个图标', 'Dock 放五個圖像', 'Dockに5つのアイコン'),
+    'EXTRA_SHAPE': ('Icons in Right Shape', '图标不拉伸', '圖像不拉伸', 'アイコンの縦横比を補正'),
+    'EXTRA_SHAPE_NOTE': ('The icon shape changes after the phone has been restarted.', '图标形状在手机重新开机后生效。', '圖像形狀在手機重新開機後生效。', 'アイコンの形は再起動後に反映されます。'),
+}

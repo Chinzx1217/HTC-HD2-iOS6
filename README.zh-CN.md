@@ -97,6 +97,9 @@
 | `youtube/` | YouTube App：我们自己的源码，不含图标和图片 |
 | `maps/`、`switches/`、`fm/`、`voice/`、`web/` | 地图、快捷开关、收音机、语音控制画面、新的加密方式 |
 | `bootpower/`、`bootvib/`、`flicker2/`、`flicker3/`、`photovol/` | 按键关机、开机震动、闪屏、照片备份 |
+| `shutdown/`, `bootfast/`, `multiwrite/`, `standby3/` | 关机、开机、保存、待机 |
+| `wifi-1228/`, `home1228/`, `libhash/`, `cell/`, `cydia/` | 已保存的网络、主屏幕、SIM 卡、设置页面 |
+| `music/`, `web-sites/`, `pctool/` | 音乐、Safari、传歌曲、图片和 IPA 的电脑工具 |
 | `out/` | 今晚版本的安装脚本，只适用于我们自己的编译 |
 
 每部分在哪里能用、哪些补丁适合这个内核：[SOURCE-STATUS.zh-CN.md](SOURCE-STATUS.zh-CN.md)。

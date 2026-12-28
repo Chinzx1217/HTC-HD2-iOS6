@@ -1,0 +1,9 @@
+{
+ "Agent": "HD2-Maps/1.0 (map app for iOS 6)",
+ "Tile": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+ "Search": "https://photon.komoot.io/api/",
+ "Reverse": "https://photon.komoot.io/reverse",
+ "Car": "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
+ "Foot": "https://routing.openstreetmap.de/routed-foot/route/v1/driving/",
+ "Bike": "https://routing.openstreetmap.de/routed-bike/route/v1/driving/"
+}

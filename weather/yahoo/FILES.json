@@ -1,0 +1,37 @@
+{
+ "/Applications/Weather.app/new-yahoo.png": {
+  "new": "ef52141f3789208d20962a11800356005d4c43c3e6825fcfdd4be9a7b20e26c7",
+  "ours": "d44a7211b2207172be8ef53d191d5f841bbc6a2c15062007c9a4faf6d32a645e",
+  "apple": "ef52141f3789208d20962a11800356005d4c43c3e6825fcfdd4be9a7b20e26c7"
+ },
+ "/Applications/Weather.app/yahoo.png": {
+  "new": "00f37a42230c0396c12b89cc817dfe899872b402f9048e4ab90ebeb15d887fb9",
+  "ours": "052bdc5eb095d607b19e399f9349416cc480228550b0ac85c16a8835f494cf2c",
+  "apple": "00f37a42230c0396c12b89cc817dfe899872b402f9048e4ab90ebeb15d887fb9"
+ },
+ "/System/Library/PrivateFrameworks/Weather.framework/TwoButton_TWC.png": {
+  "new": "5b76d1137df2c77cfbf8f98a12011cbc313afcec2c77c361e0d48e0ffa370a63",
+  "ours": "5b76d1137df2c77cfbf8f98a12011cbc313afcec2c77c361e0d48e0ffa370a63",
+  "apple": "691bc1f218166ca4b0d505da1920834998a727ca01ef3599c0750716ab2d1585"
+ },
+ "/System/Library/PrivateFrameworks/Weather.framework/TwoButton_Yahoo.png": {
+  "new": "5c8e060f3841b873b1a8949f05ca2444b0d2af1092102c7141dbd7fff67bd412",
+  "ours": "c105c424228f498dbf8b6aa8b555c723c56ec9344d1894be091711c8a24b6462",
+  "apple": "30fecf704c8653ac6a81997fd0057701c8c409da018d03cb7b3fa002083b29f2"
+ },
+ "/System/Library/PrivateFrameworks/Weather.framework/styled_yahoo_button.png": {
+  "new": "606b4914aea39b5902ec1c65192e98eb187ecfcc2b3d25c7a0fe18feb4fc4b66",
+  "ours": "26f9cc31662be43e7e07686bc89beec73f3d92cfb2bcbba89aca98829d74ac66",
+  "apple": "606b4914aea39b5902ec1c65192e98eb187ecfcc2b3d25c7a0fe18feb4fc4b66"
+ },
+ "/System/Library/WeeAppPlugins/WeatherNotifications.bundle/wee_app_y_Glow.png": {
+  "new": "6f262798ef8a3447db289b41e1e184edfb3360d0818c231895f0a55fc56173f7",
+  "ours": "24b0c425e9a293c5ae08b9847beb2230d38d5a13a4ab9d325117a5db2af69c77",
+  "apple": "6f262798ef8a3447db289b41e1e184edfb3360d0818c231895f0a55fc56173f7"
+ },
+ "/System/Library/WeeAppPlugins/WeatherNotifications.bundle/wee_app_y_logo.png": {
+  "new": "49aca04e84804f82260625bc3d00f0231b1c7f15b9d36063d7017f0eaf400e6a",
+  "ours": "ba8bc172e544eb6cf895a257cae976b6c9428ccd092acd75a82edba0b35153af",
+  "apple": "49aca04e84804f82260625bc3d00f0231b1c7f15b9d36063d7017f0eaf400e6a"
+ }
+}

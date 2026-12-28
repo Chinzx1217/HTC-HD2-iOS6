@@ -1,5 +1,6 @@
-"""build_app.py    the FM radio app for the HD2 -> fm/out/Radio.app (armv7, iOS 6). Nothing is put on a card.
-As youtube\\tools\\build_app.py: every import and selector is looked up in the phone's own iOS 6 cache. The icon is drawn here."""
+"""build_app.py [test [SOURCE.m]]    the FM radio app for the HD2 -> fm/out/Radio.app (armv7, iOS 6). Nothing is put on a card.
+As youtube\\tools\\build_app.py: every import and selector is looked up in the phone's own iOS 6 cache. The icon is drawn here.
+test: only the program, with times in the log (-DFMLOG) -> fm/out/test/Radio, for the emulator."""
 import ctypes
 import json
 import plistlib
@@ -10,7 +11,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-k = ctypes.windll.kernel32                                      # idle priority, for the compiler too
+k = ctypes.windll.kernel32                                      # idle, for the compiler too
 k.GetCurrentProcess.restype = ctypes.c_void_p
 k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x40)
 sys.dont_write_bytecode = True
@@ -23,14 +24,17 @@ FW = '/System/Library/Frameworks/%s.framework/%s'
 wb.LIBS += [x for x in (FW % (n, n) for n in ('AVFoundation', 'MediaPlayer', 'QuartzCore')) if x not in wb.LIBS]
 out = HERE / 'out'
 app, stubs, src = out / (NAME + '.app'), out / 'stubs', HERE / 'app/main.m'
+TEST = sys.argv[1:2] == ['test']
+if TEST:
+    app, stubs, src = out / 'test', out / 'test/stubs', Path((sys.argv[2:] or [src])[0]).resolve()
 
 
 def program(text):
-    log, obj = [], out / 'main.o'
+    log, obj = [], (app if TEST else out) / 'main.o'
     wb.run([wb.LLVM / 'clang.exe', '-target', 'armv7-apple-ios6.0', '-marm', '-fPIE', '-fno-stack-protector', '-Oz', '-Wall', '-Wextra', '-Werror',
             '-isysroot', wb.SDK_HEADERS, '-ffile-prefix-map=%s=.' % HERE, '-Wno-deprecated-declarations', '-Wno-unused-parameter', '-Wno-nullability-completeness',
             '-Wno-availability', '-Wno-incompatible-sysroot', '-Wno-unguarded-availability', '-Wno-sign-compare', '-Wno-missing-field-initializers',
-            '-fobjc-arc', '-fobjc-exceptions', '-fblocks', '-c', src, '-o', obj], log)
+            *(['-DFMLOG'] if TEST else []), '-fobjc-arc', '-fobjc-exceptions', '-fblocks', '-c', src, '-o', obj], log)
     exports, cache_selectors = wb.load_index()
     wanted = wb.undefined([obj], log)
     missing = [s for s in wanted if s not in exports]
@@ -40,7 +44,7 @@ def program(text):
         per_lib.setdefault(exports[s], set()).add(s)
     per_lib.setdefault(wb.LIBS[0], set()).add('dyld_stub_binder')
     libs = [wb.make_stub(stubs, lib, per_lib[lib], log) for lib in wb.LIBS if lib in per_lib]
-    unsigned = out / 'main.unsigned'
+    unsigned = (app if TEST else out) / 'main.unsigned'
     wb.run([wb.LD, '-arch', 'armv7', '-ios_version_min', '6.0', '-pie', '-no_encryption', '-dead_strip', '-x', '-e', '_main', '-headerpad', '0x200',
             '-o', unsigned, obj] + libs, log)
     raw = bytearray(unsigned.read_bytes())
@@ -126,6 +130,8 @@ def main():
         d.mkdir(parents=True, exist_ok=True)
     text = src.read_text(encoding='utf-8')
     program(text)
+    if TEST:
+        return
     art = icon()
     for s, end in ((1, '.png'), (2, '@2x.png')):
         tile(art, s).save(app / ('Icon' + end))                 # home screen
@@ -145,7 +151,7 @@ def main():
         (folder / 'Localizable.strings').write_bytes(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
         (folder / 'InfoPlist.strings').write_bytes(plistlib.dumps({'CFBundleDisplayName': titles[lang]}, fmt=plistlib.FMT_BINARY))
     info = dict(CFBundleIdentifier=IDENT, CFBundleName=NAME, CFBundleDisplayName=NAME, CFBundleExecutable=NAME, CFBundlePackageType='APPL', CFBundleSignature='????',
-                CFBundleInfoDictionaryVersion='6.0', CFBundleDevelopmentRegion='en', CFBundleLocalizations=list(words), CFBundleVersion='2', CFBundleShortVersionString='1.0.1', LSRequiresIPhoneOS=True,
+                CFBundleInfoDictionaryVersion='6.0', CFBundleDevelopmentRegion='en', CFBundleLocalizations=list(words), CFBundleVersion='3', CFBundleShortVersionString='1.1', LSRequiresIPhoneOS=True,
                 CFBundleSupportedPlatforms=['iPhoneOS'], MinimumOSVersion='6.0', UIDeviceFamily=[1], DTPlatformName='iphoneos', DTSDKName='iphoneos6.1', DTPlatformVersion='6.1',
                 UIBackgroundModes=['audio'], UIStatusBarStyle='UIStatusBarStyleBlackOpaque', UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'], UIPrerenderedIcon=True,
                 CFBundleIconFile='Icon.png', CFBundleIconFiles=['Icon.png', 'Icon@2x.png', 'Icon-Small.png', 'Icon-Small@2x.png'])

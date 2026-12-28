@@ -1,0 +1,19 @@
+{
+ "new": {
+  "HD2WiFiSettings": "a03726b6bb05fb166b8a2d5d53be1f601575f8cd20fea3dcf33e8389734d6433",
+  "Info.plist": "175b0ee482d3b0ac75ba69bced478af0778c18cd93f6e210c770730bfa9cbe05",
+  "leo-wifi-dhcp": "9371cb0b74fa35a0e48fa9e818ce6fae1b04bce026e87dca9c15dffde632ea90"
+ },
+ "was": {
+  "HD2WiFiSettings": [
+   "271957c3cb288a04",
+   "c0578b371476f3f5"
+  ],
+  "Info.plist": [
+   "175b0ee482d3b0ac"
+  ],
+  "leo-wifi-dhcp": [
+   "ef442b3da8f40ed4"
+  ]
+ }
+}

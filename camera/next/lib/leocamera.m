@@ -12,7 +12,8 @@
  * camera roll by UIImageWriteToSavedPhotosAlbum instead.
  *
  * Not there: focus, flash, zoom, HDR, panorama, video, front camera. PLCameraController answers "no" to these, so the screen does
- * not offer them.
+ * not offer them. One exception: the button that turns the camera round is Apple's and in its usual place, but it only says that
+ * this phone has no front camera (AskedForFront). The flag inside PLCameraController stays "no": nothing ever looks for that camera.
  *
  * No picture for five seconds, or no camera: camera off, a short message, home screen. */
 #import "HD2CameraSource.h"
@@ -171,17 +172,43 @@ STANDS_FOR("AVCaptureStillImageOutput")
 }
 @end
 
-// ---- the end by itself
+// ---- texts
+static int Language(void) {
+    NSArray *languages = [NSLocale preferredLanguages];
+    NSString *l = languages.count ? languages[0] : @"en";
+    return [l hasPrefix:@"zh-Hant"] ? 2 : [l hasPrefix:@"zh"] ? 1 : [l hasPrefix:@"ja"] ? 3 : 0;
+}
 static NSString *Text(int which) {
     static NSString *const all[4][4] = {
         {@"The camera is not ready.", @"The camera is not sending a picture.", @"The picture has stopped.", @"Camera will now close."},
         {@"相机还没有准备好。", @"相机没有传来画面。", @"画面停住了。", @"相机即将自动关闭。"},
         {@"相機還沒有準備好。", @"相機沒有傳來畫面。", @"畫面停住了。", @"相機即將自動關閉。"},
         {@"カメラの準備ができていません。", @"カメラから映像が届きません。", @"映像が止まりました。", @"カメラを自動的に終了します。"}};
-    NSArray *languages = [NSLocale preferredLanguages];
-    NSString *l = languages.count ? languages[0] : @"en";
-    return all[[l hasPrefix:@"zh-Hant"] ? 2 : [l hasPrefix:@"zh"] ? 1 : [l hasPrefix:@"ja"] ? 3 : 0][which];
+    return all[Language()][which];
 }
+
+// ---- the button that turns the camera round
+@interface NSObject (HD2CameraView)
+- (BOOL)optionsAreVisible;
+- (void)hideSettings;
+@end
+static BOOL HasFront(id self, SEL s) { return YES; }         // asked in 6.1.6 only by PLCameraView: is the button made, is it shown
+static void AskedForFront(UIView *self, SEL s, id button) {  // instead of _toggleCameraButtonWasPressed:
+    static NSString *const words[4][2] = {
+        {@"This phone has no front camera. Please turn the phone around to take the picture.", @"OK"},
+        {@"这台手机没有前置镜头哦请翻转手机拍摄吧~", @"好"},
+        {@"這台手機沒有前置鏡頭喔請翻轉手機拍攝吧~", @"好"},
+        {@"この電話には前面カメラがありません。電話を裏返して撮影してくださいね~", @"OK"}};
+    static __weak UIAlertView *shown;
+    if (shown.visible) return;
+    if ([self optionsAreVisible]) [self hideSettings];      // as Apple's does first
+    int l = Language();
+    UIAlertView *a = [[UIAlertView alloc] initWithTitle:words[l][0] message:nil delegate:nil cancelButtonTitle:words[l][1] otherButtonTitles:nil];
+    shown = a;
+    [a show];
+}
+
+// ---- the end by itself
 static void Leave(HD2End why) {
     static BOOL leaving;
     if (leaving) return;
@@ -408,6 +435,11 @@ BOOL HD2PutUnderApplesScreen(void) {
         good &= Replace(Meta("AVCaptureDevice"), "devicesWithMediaType:", (IMP)Devices, NULL);
         good &= Replace(Meta("AVCaptureDevice"), "defaultDeviceWithMediaType:", (IMP)DefaultDevice, NULL);
         good &= Replace(Meta("AVCaptureDeviceInput"), "deviceInputWithDevice:error:", (IMP)InputFor, NULL);
+        // the button: both or neither. Not part of "good": without it the screen is the one of before
+        Class view = (Class)objc_getClass("PLCameraView");
+        if (view && class_getInstanceMethod(view, @selector(optionsAreVisible)) && class_getInstanceMethod(view, @selector(hideSettings)) &&
+            Replace(view, "_toggleCameraButtonWasPressed:", (IMP)AskedForFront, NULL))
+            Replace(controller, "hasFrontCamera", (IMP)HasFront, NULL);
         pthread_t watcher;
         if (!pthread_create(&watcher, NULL, Watch, NULL)) pthread_detach(watcher);
         NSLog(@"leo-camera: %s", good ? "in place" : "INCOMPLETE");

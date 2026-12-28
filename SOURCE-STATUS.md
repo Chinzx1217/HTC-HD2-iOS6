@@ -1,4 +1,4 @@
-# Source status, 25 December 2026
+# Source status, 28 December 2026
 
 [中文](SOURCE-STATUS.zh-CN.md) | [Back to the main page](README.md) | [Files you must supply yourself](SUPPLY-FILES.md)
 
@@ -48,11 +48,30 @@ These folders are our work after the kernel tree in `kernel/`. Most are patches:
 | `photovol/` | saves the pictures of the phone before the system file changes, and puts them back | Experimental: PC tests, not confirmed on a phone. It needs a file tool that is not here yet |
 | `light/smooth/`, `light/auto/` | automatic brightness in small steps (`leo_als=3`) | Experimental: PC tests, not confirmed on a phone |
 | `light/accel/`, `light/i2c/`, `light/touchbus/` | tilt sensor without long pauses, repairs of the bus it shares with the touch panel | Experimental: PC tests, not confirmed on a phone |
+| `shutdown/apply.py` | normal power off: the threads of launchd are held after the disks are written, failed card reads are tried again, each phase is logged. Needs `copypv.patch`; it takes the place of `launchd-shutdown.patch` of 27 December. `longsave.py`: waits as long as saving goes on | Emulator: from the lock screen to the end, storage whole. The kernel with it has been on our phone since 28 December; the time it takes there is not measured. `longsave.py`: not tested |
+| `multiwrite/` | faster saving into the storage file: eight sectors in one write, read back and compared (`leo_sd_mwrite=1`) | Experimental, off by default |
+| `bootfast/` | the display service starts once and not twice | Experimental, not timed on the phone |
+| `standby3/` | log of what keeps the phone awake with the screen off, two timers fewer | In a kernel for the emulator; the saving is not measured |
+| `compass/smooth/` | 40 compass values a second, and a disc that turns without swinging back | PC model only, not seen on iOS |
+| `wifi-1228/` | page of its own for the saved networks; another saved network is joined when one is lost; network name in the first list of Settings; activity wheel beside the Wi-Fi sign | PC test of the rules. Not confirmed on the phone. The first list can show "Off" while Wi-Fi is on; `kernel/` is the repair, not tested |
+| `home1228/` | seconds in the clock, Wi-Fi name and temperature in the status bar, five icons in the dock, page effects, icons in the right shape. `assistive/` corrects the shape of the AssistiveTouch pictures from your own system | Compiled; not confirmed on the phone. All off by default except the shape of the icons |
+| `libhash/` | two places in the kernel for the hash of the home screen library, and a second path with a way back | In a kernel for the emulator |
+| `cell/auto/` | the SIM starts by itself (`leo_modem2=2`), a switch for it, "No SIM", 2G / 3G, search for networks | PC test with a made-up modem. Never tried on the phone or in the emulator. **Calls, SMS and data still do not work** |
+| `cydia/apn-carriers/` | the pages Mobile Data and Extras in Settings > HTC HD2 | Compiled; not confirmed on the phone |
+| `fm/` (changed) | Radio 1.1: number and unit in the middle, nothing on the main thread waits for the chip | Compiled; not confirmed on the phone. Reception is still not solved |
+| `maps/next/` | Maps 1.2, closer to the look of iOS 6. Apple's pictures are read from your own system at run time and are not here | Compiled; not confirmed on the phone |
+| `weather/yahoo/` | puts Apple's own pictures of the Weather app back, from your own system. The data still comes from Open-Meteo | PC check |
+| `music/ios6/` | Apple's own Music app with our songs, lyrics and import | Emulator: the first import took no song; the repair is compiled only |
+| `camera/next/lib/` (changed) | the button for the front camera says that this phone has none | Compiled. The camera still gives no picture |
+| `web-sites/` | Safari: search engines that answer, a folder of sites that work, repairs for new pages, reading mode | Card rehearsal in the emulator for the search engines; page repairs: PC tests only |
+| `pctool/` | the PC tool for songs, pictures and IPA files (Windows), for cards with and without permanent storage | Tested with copies of a card on a PC. Not tried with the card of a phone; no installed IPA has been started on iOS |
 | `out/b12_install.py` | puts tonight's version on the card, with a way back | For our own build only: it compares SHA-256 values, and those built files are not published |
 
 Notes inside the scripts were written while we worked, so a remark like "not tested yet" there can be older than this table.
 
 The folders added on 25 December are not in the package of 25 December and were not tried on the kernel tree of this repository. Today's new source for the camera, GPS, SIM card and hardware video decoding, and the main part of keeping photos after a restart, is not here yet.
+
+The folders of 28 December (from `shutdown/apply.py` to `pctool/`) were not tried on the kernel tree of this repository either. Some of their scripts name files that are not here: built programs, pictures of Apple, card images and emulator helpers. `wifi-1228/daemon/make.py` and `cell/auto/v2/make_daemon.py` need the build script of our background program, which is not public because it also contains the keychain part.
 
 ## Folder layout
 

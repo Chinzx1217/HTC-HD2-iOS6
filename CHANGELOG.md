@@ -6,6 +6,19 @@ The newest package is [version 2026.12.26](https://github.com/Chinzx1217/HTC-HD2
 
 The first package is the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
+## 28 December 2026
+
+Source only, no new package yet. What was tested is in the table of [SOURCE-STATUS](SOURCE-STATUS.md); most of it is **not confirmed on the phone**.
+
+- Power off: normal shutdown again instead of the red screen (`shutdown/`).
+- Wi-Fi: saved networks on a page of their own, and another saved network is joined when one is lost (`wifi-1228/`).
+- Home screen and status bar: icons in the right shape; seconds, five dock icons and page effects as options (`home1228/`).
+- SIM: starts by itself, with a switch, 2G / 3G and a search for networks (`cell/auto/`, `cydia/apn-carriers/`). Calls, SMS and data still do not work.
+- Radio, Maps, Weather, Music and Compass: closer to iOS 6 and smoother (`fm/`, `maps/next/`, `weather/yahoo/`, `music/ios6/`, `compass/smooth/`).
+- Safari: search engines that answer and repairs for new pages (`web-sites/`).
+- Start, saving and standby: `bootfast/`, `multiwrite/`, `standby3/`.
+- PC tool for songs, pictures and IPA files (`pctool/`).
+
 ## 26 December 2026, evening: Mobile Data page
 
 The Mobile Data settings add-on updates five files. The Carriers page uses the kernel search interface when available. B17 shows its availability. Network type is saved only.

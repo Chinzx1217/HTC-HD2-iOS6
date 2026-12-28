@@ -200,6 +200,8 @@ static int HD2CompareNetworks(const void *x, const void *y) {
         NSArray *saved = HD2Profiles();
         PSSpecifier *savedLink = [PSSpecifier preferenceSpecifierNamed:@"Saved Networks" target:self set:NULL get:NULL detail:Nil cell:linkCell edit:Nil];
         [savedLink setProperty:[NSNumber numberWithBool:YES] forKey:HD2SavedListRow];
+        [savedLink setProperty:[HD2WiFiNetworkCell class] forKey:@"cellClass"];
+        [savedLink setProperty:[NSNumber numberWithBool:YES] forKey:HD2KeyOther];
         [list addObject:savedLink];
         if (_hd2ShowSaved) for (NSUInteger savedIndex = 0; savedIndex < [saved count]; ++savedIndex) {
             NSDictionary *entry = [saved objectAtIndex:savedIndex];

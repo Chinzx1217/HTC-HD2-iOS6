@@ -97,6 +97,9 @@ All steps, the known faults and what to do if it does not start are in the [rele
 | `youtube/` | YouTube app: own source, without icon and pictures |
 | `maps/`, `switches/`, `fm/`, `voice/`, `web/` | Maps, quick switches, radio, Voice Control panel, today's encryption |
 | `bootpower/`, `bootvib/`, `flicker2/`, `flicker3/`, `photovol/` | Power off by key, vibration at the start, flicker, copy of the photos |
+| `shutdown/`, `bootfast/`, `multiwrite/`, `standby3/` | Power off, start, saving, standby |
+| `wifi-1228/`, `home1228/`, `libhash/`, `cell/`, `cydia/` | Saved networks, home screen, SIM, settings pages |
+| `music/`, `web-sites/`, `pctool/` | Music app, Safari, PC tool for songs, pictures and IPA |
 | `out/` | Installer of tonight's version, for our own build only |
 
 What works where, and which patches fit this tree: [SOURCE-STATUS.md](SOURCE-STATUS.md).

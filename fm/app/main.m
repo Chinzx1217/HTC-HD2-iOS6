@@ -33,9 +33,27 @@ static NSDictionary *Receiver(void) {
     if (!Service() || IORegistryEntryCreateCFProperties(Service(), &d, kCFAllocatorDefault, 0)) return nil;
     return CFBridgingRelease(d);
 }
-static BOOL Tell(NSDictionary *wishes) {
+static BOOL Set(NSDictionary *wishes) {
     return Service() && !IORegistryEntrySetCFProperties(Service(), (__bridge CFTypeRef)wishes);
 }
+/* The kernel service is asked and told on a queue of its own, in this order, never on the main thread: the screen waits for nobody.
+ * The sound session has a second one, because switching it can take long and the receiver must not wait for it. */
+static dispatch_queue_t Chip(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("org.htcleo.radio.chip", NULL); });
+    return q;
+}
+static dispatch_queue_t Sound(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("org.htcleo.radio.sound", NULL); });
+    return q;
+}
+static void Tell(NSDictionary *wishes) { dispatch_async(Chip(), ^{ Set(wishes); }); }
+#ifdef FMLOG
+static double Clock(void) { return CACurrentMediaTime() * 1000; }
+#endif
 static int Number(NSDictionary *d, NSString *key) { return (int)[d[key] unsignedIntValue]; }
 
 // RDS characters: ASCII, and the accented letters of the EBU table (IEC 62106, annex E)
@@ -237,7 +255,7 @@ enum { Tick = 9 };
 
 @implementation FMScreen {
     FMPanel *_panel;
-    UILabel *_name, *_frequency, *_text;
+    UILabel *_name, *_frequency, *_unit, *_text;
     UIView *_dot, *_keys;
     UIScrollView *_slide;
     UIButton *_power, *_speaker, *_mono, *_mute, *_left, *_right;
@@ -248,8 +266,8 @@ enum { Tick = 9 };
     AVAudioPlayer *_silence;
     NSDictionary *_now;                     // what the receiver said last
     int _khz;                               // the frequency shown
-    BOOL _dragging, _wanted, _resume, _quiet;
-    int _asked;                             // "done" when a frequency was asked for; until it moves on, our own number counts
+    BOOL _dragging, _wanted, _resume, _quiet, _begun, _reading, _again, _still;     // _still: the menu is moving, nothing else is drawn
+    int _asked, _pending;                   // "done" when a frequency was asked for; until it moves on, our own number counts
     CFAbsoluteTime _askedAt;
     BOOL _scanning;                         // scan and save
     int _scanDone, _scanLast;               // _scanLast: -2 not begun, -1 on the way to the upper end, 0 first search, else the last find
@@ -302,11 +320,11 @@ enum { Tick = 9 };
     UIView *rule = [[UIView alloc] initWithFrame:CGRectMake(w / 2 - 60, 46, 120, 1)];
     rule.backgroundColor = Teal();
     [_panel addSubview:rule];
-    _frequency = [self label:CGRectMake(62, 60, w - 154, 56) size:50];
-    _frequency.textAlignment = NSTextAlignmentRight;
-    UILabel *unit = [self label:CGRectMake(w - 92, 90, 34, 18) size:13];
-    unit.textColor = [UIColor colorWithWhite:0.6f alpha:1];
-    unit.text = @"MHz";
+    _frequency = [self label:CGRectMake(62, 60, w - 124, 56) size:50];
+    _frequency.adjustsFontSizeToFitWidth = NO;
+    _unit = [self label:CGRectMake(w - 92, 90, 34, 18) size:13];
+    _unit.textColor = [UIColor colorWithWhite:0.6f alpha:1];
+    _unit.text = @"MHz";
     _dot = [[UIView alloc] initWithFrame:CGRectMake(w - 84, 68, 15, 15)];
     _dot.layer.cornerRadius = 7.5f;
     _dot.backgroundColor = Teal();
@@ -397,10 +415,20 @@ enum { Tick = 9 };
     // 75 us where the stations are sent with it (Americas, Korea); 50 us elsewhere
     NSString *country = [[NSLocale currentLocale] objectForKey:NSLocaleCountryCode];
     Tell(@{@"look": @1, @"us": @([@[@"US", @"CA", @"MX", @"KR"] containsObject:country ?: @""] ? 1 : 0)});
-    _now = Receiver();
-    if (Number(_now, @"jack") == 2) [self start];       // as HTC's: with headphones in, it plays at once
+    [self draw];
     [self look];
     [self clock:0.4];
+}
+/* "107.3 MHz" stands in the middle as one: number, gap, unit. The stereo dot keeps its place over the unit. */
+- (void)number:(int)khz {
+    NSString *s = MHz(khz);
+    if ([s isEqualToString:_frequency.text]) return;
+    CGFloat w = _panel.bounds.size.width, n = ceilf([s sizeWithFont:_frequency.font].width), u = ceilf([_unit.text sizeWithFont:_unit.font].width), gap = 5;
+    CGFloat x = floorf((w - n - gap - u) / 2);
+    _frequency.text = s;
+    _frequency.frame = CGRectMake(x, 60, n, 56);
+    _unit.frame = CGRectMake(x + n + gap, 90, u, 18);
+    _dot.center = CGPointMake(x + n + gap + u / 2, 75.5f);
 }
 - (BOOL)shouldAutorotate { return NO; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskPortrait; }
@@ -415,7 +443,7 @@ enum { Tick = 9 };
 - (void)back { [self clock:_scanning ? 0.4 : 3]; }        // only for the lock screen and an end that came from the kernel
 
 // ---- on and off ----
-- (BOOL)hold {                                            // silence that plays without end
+- (BOOL)hold {                                            // silence that plays without end; on the queue Sound()
     if (!_silence) {
         enum { Rate = 8000, Bytes = Rate * 2 * 2 };
         struct { char riff[4]; uint32_t size; char wave[8]; uint32_t n; uint16_t kind, channels; uint32_t rate, second; uint16_t block, bits; char data[4]; uint32_t bytes; } head =
@@ -431,16 +459,17 @@ enum { Tick = 9 };
 }
 - (void)start {
     _wanted = YES;
-    if (![self hold]) NSLog(@"HD2Radio: no sound session, the radio may stop with the screen off");
-    [self asked];
-    if (!Tell(@{@"on": @1, @"khz": @(_khz), @"mute": @(_quiet)})) [self stop];
+    dispatch_async(Sound(), ^{ if (![self hold]) NSLog(@"HD2Radio: no sound session, the radio may stop with the screen off"); });
+    [self ask:@{@"on": @1, @"khz": @(_khz), @"mute": @(_quiet)}];
 }
 - (void)stop {
     if (_scanning) [self scanEnd];
     _wanted = NO;
     Tell(@{@"on": @0});
-    [_silence stop];
-    [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+    dispatch_async(Sound(), ^{
+        [_silence stop];
+        [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+    });
 }
 - (void)power { _resume = NO; if (_wanted) [self stop]; else [self start]; [self look]; }
 - (void)interrupted:(NSNotification *)n {
@@ -476,13 +505,25 @@ enum { Tick = 9 };
 }
 
 // ---- tuning ----
-- (void)asked { _asked = Number(Receiver(), @"done"); _askedAt = CFAbsoluteTimeGetCurrent(); }
+- (void)ask:(NSDictionary *)wish {                        // a frequency, or on: until the receiver has done it, our own number counts
+    _askedAt = CFAbsoluteTimeGetCurrent();
+    _pending++;
+    dispatch_async(Chip(), ^{
+        int done = Number(Receiver(), @"done");
+        BOOL ok = Set(wish);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            _pending--;
+            _asked = done;
+            if (!ok && wish[@"on"]) { [self stop]; [self look]; }
+        });
+    });
+}
 - (CGPoint)placeOf:(int)khz {
     return CGPointMake((khz - Low) / Step * Tick + Tick / 2.0f - self.view.bounds.size.width / 2, 0);
 }
 - (void)show:(int)khz {
     if (khz != _khz) { _khz = khz; [[NSUserDefaults standardUserDefaults] setInteger:khz forKey:@"khz"]; }
-    _frequency.text = MHz(khz);
+    [self number:khz];
     if (!_dragging && fabsf(_slide.contentOffset.x - [self placeOf:khz].x) > 0.5f) {
         _slide.delegate = nil;                            // not a finger: does not tune
         _slide.contentOffset = [self placeOf:khz];
@@ -493,7 +534,7 @@ enum { Tick = 9 };
 - (void)tune:(int)khz {
     if (_scanning) return;
     khz = MIN(High, MAX(Low, khz));
-    if (_wanted) { [self asked]; Tell(@{@"khz": @(khz)}); }
+    if (_wanted) [self ask:@{@"khz": @(khz)}];
     [self show:khz];
     [self look];
 }
@@ -510,7 +551,7 @@ enum { Tick = 9 };
     return Low + MIN((High - Low) / Step, MAX(0, i)) * Step;
 }
 - (void)scrollViewWillBeginDragging:(UIScrollView *)s { if (s == _slide) _dragging = YES; }
-- (void)scrollViewDidScroll:(UIScrollView *)s { if (s == _slide && _dragging) _frequency.text = MHz([self under:s.contentOffset.x]); }
+- (void)scrollViewDidScroll:(UIScrollView *)s { if (s == _slide && _dragging) [self number:[self under:s.contentOffset.x]]; }
 - (void)scrollViewWillEndDragging:(UIScrollView *)s withVelocity:(CGPoint)v targetContentOffset:(inout CGPoint *)to {
     if (s == _slide) to->x = [self placeOf:[self under:to->x]].x;
 }
@@ -595,10 +636,30 @@ enum { Tick = 9 };
     UIActionSheet *s = [[UIActionSheet alloc] initWithTitle:nil delegate:self cancelButtonTitle:L(@"Cancel") destructiveButtonTitle:nil
         otherButtonTitles:L(@"Scan and save"), Number(_now, @"speaker") ? L(@"Listen with headphones") : L(@"Listen on the speaker"), _wanted ? L(@"Turn the radio off") : L(@"Turn the radio on"), nil];
     s.actionSheetStyle = UIActionSheetStyleBlackTranslucent;
+    _still = YES;                                         // nothing else is drawn while it comes up or goes away
+#ifdef FMLOG
+    [self trace:@"menu"];
+#endif
     [s showInView:self.view];
+}
+- (void)didPresentActionSheet:(UIActionSheet *)s {
+    _still = NO;
+#ifdef FMLOG
+    [self trace:nil];
+#endif
+}
+- (void)actionSheet:(UIActionSheet *)s willDismissWithButtonIndex:(NSInteger)i {
+    _still = YES;
+#ifdef FMLOG
+    [self trace:@"away"];
+#endif
 }
 - (void)actionSheet:(UIActionSheet *)s didDismissWithButtonIndex:(NSInteger)i {
     NSInteger first = s.firstOtherButtonIndex;
+    _still = NO;
+#ifdef FMLOG
+    [self trace:nil];
+#endif
     if (i == s.cancelButtonIndex) return;
     if (i == first + 1) [self speaker];
     else if (i == first + 2) [self power];
@@ -652,13 +713,30 @@ enum { Tick = 9 };
 
 // ---- what the receiver says ----
 - (void)look {
-    if (!_wanted) Tell(@{@"look": @1});                   // headphones in or out
-    _now = Receiver();
+    if (_reading) { _again = YES; return; }               // one question at a time; asked meanwhile: once more afterwards
+    _reading = YES;
+    BOOL off = !_wanted;
+    dispatch_async(Chip(), ^{
+        if (off) Set(@{@"look": @1});                     // headphones in or out
+        NSDictionary *now = Receiver();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            _reading = NO;
+            _now = now;
+            if (!_begun) {
+                _begun = YES;
+                if (Number(_now, @"jack") == 2 && !_wanted) [self start];       // as HTC's: with headphones in, it plays at once
+            }
+            if (!_still) [self draw];
+            if (_again) { _again = NO; [self look]; }
+        });
+    });
+}
+- (void)draw {
     int state = Number(_now, @"state"), error = Number(_now, @"error"), jack = Number(_now, @"jack"), rssi = Number(_now, @"rssi");
     if (_wanted && state == StateOff && CFAbsoluteTimeGetCurrent() - _askedAt > 3) [self stop];       // the kernel gave up, or nothing plugged in for ten minutes
     BOOL on = _wanted && state != StateOff;
     if (_scanning && on) [self scanStep];
-    if (on && !_dragging && (Number(_now, @"done") != _asked || CFAbsoluteTimeGetCurrent() - _askedAt > 4) && state != StateTuning && state != StateStarting) [self show:Number(_now, @"khz")];
+    if (on && !_dragging && !_pending && (Number(_now, @"done") != _asked || CFAbsoluteTimeGetCurrent() - _askedAt > 4) && state != StateTuning && state != StateStarting) [self show:Number(_now, @"khz")];
     else if (!_dragging) [self show:_khz];
 
     NSString *name = on ? [self stationName] : @"", *text = @"";
@@ -687,6 +765,17 @@ enum { Tick = 9 };
     _mute.selected = _quiet;
     [self lockScreen:on ? [NSString stringWithFormat:@"%@\n%@ MHz", name, MHz(_khz)] : nil];
 }
+#ifdef FMLOG
+/* Test build only: how long the main thread stands still while the menu comes up. */
+static double beganAt, lastAt, worst;
+static int beats;
+static CADisplayLink *beater;
+- (void)trace:(NSString *)name {
+    if (name) { beganAt = lastAt = Clock(); worst = beats = 0; beater = [CADisplayLink displayLinkWithTarget:self selector:@selector(beat)]; [beater addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes]; NSLog(@"HD2Radio %@", name); }
+    else if (beater) { [beater invalidate]; beater = nil; NSLog(@"HD2Radio there after %d ms, %d beats, longest pause %d ms", (int)(Clock() - beganAt), beats, (int)worst); }
+}
+- (void)beat { double n = Clock(); worst = MAX(worst, n - lastAt); lastAt = n; beats++; }
+#endif
 - (void)lockScreen:(NSString *)what {
     if (what == _shown || [what isEqualToString:_shown]) return;
     _shown = what;
@@ -710,7 +799,7 @@ enum { Tick = 9 };
     [self.screen becomeFirstResponder];
     return YES;
 }
-- (void)applicationWillTerminate:(UIApplication *)app { [self.screen stop]; }
+- (void)applicationWillTerminate:(UIApplication *)app { [self.screen stop]; dispatch_sync(Chip(), ^{}); }
 @end
 
 int main(int argc, char **argv) {

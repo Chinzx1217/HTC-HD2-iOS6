@@ -4,6 +4,7 @@ An older one of ours that is already there gets the files that changed, in their
 Can be run again: says "already installed". HD2_UNDO=FILE keeps the old bytes, tools\\undo.py puts them back.
 New catalog entries go in with music\\hfs_add.py: real B-tree inserts, a full node is split, new IDs from the volume's own counter.
 Every write goes through the undo journal. Stops before the first write if a name is taken or the free blocks do not suffice."""
+import hashlib
 import os
 import plistlib
 import struct
@@ -108,6 +109,19 @@ def check(vol):
     print('catalog in order, %d records; free blocks: header %d, bitmap %d' % (n, vol.free_blocks, bitmap_free(m)))
     assert bitmap_free(m) - vol.free_blocks == gap
     return owned
+
+
+def short(data):
+    return hashlib.sha256(data).hexdigest()[:16].upper()
+
+
+NEW = '3F249F8973AEA848'                            # the program that was checked; another build must not get onto the card by accident
+if short(files['Radio']) != NEW:
+    stop('Radio is %s, not the checked build %s' % (short(files['Radio']), NEW))
+try:
+    print('program on the card %s, new %s' % (short(v.read_file('%s/%s/Radio' % (APPS, NAME))), short(files['Radio'])))
+except FileNotFoundError:
+    print('no Radio on the card yet; new %s' % short(files['Radio']))
 
 
 alloc_old = v.alloc.read()
