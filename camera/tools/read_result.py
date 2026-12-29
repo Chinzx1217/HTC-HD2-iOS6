@@ -61,7 +61,7 @@ def last(b):
     step, bus = struct.unpack('<2I', b[108:116])            # next13 (B27) on
     return (('last use of the app: ended because %s\n  %u pictures handed over, %u dropped, %.1f s, %.1f pictures/s\n  copy per picture: mean %.1f ms, longest %.1f ms, %s memory\n'
             '  overflows %u, bus errors/violations %u, block started again %u times, whole camera started %u times, irq %08x bus %08x'
-            % (END.get(why, why), pictures, dropped, ms / 1000, pictures * 1000 / ms if ms else 0, all_us / n / 1000 if n else 0, most / 1000, 'cached' if fast else 'uncached', over, errors, blocks, wholes, irq, bus)
+            % (END.get(why, why), pictures, dropped, ms / 1000, pictures * 1000 / ms if ms else 0, all_us / n / 1000 if n else 0, most / 1000, {0: 'uncached', 4: 'uncached (the cached path gave no good picture)'}.get(fast, 'cached'), over, errors, blocks, wholes, irq, bus)
             + '\n  preview %s, last photo %s%s' % ('from the chip, whole view' if path == 1 else 'raw, the middle, as in B25', {0: 'none taken', 1: '648x480', 3: '1296x972', 4: '2592x1944'}.get(photo & 15, photo & 15),
                                                  ', larger ones that failed: %d' % (photo >> 4) if photo >> 4 else '')
             + '\n  comparison (next11): %s, likeness %d of 100, sums %s, irq %08x, pictures and empty rows %08x' % (

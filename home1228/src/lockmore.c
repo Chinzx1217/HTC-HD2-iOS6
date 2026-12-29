@@ -535,8 +535,21 @@ static void read_choice(void)
             && apple_end && bar_hook("SBAwayDateView", "update", "v8@0:4", (IMP)our_update, &apple_update) ? 1 : -1;
     if (!seconds)
         stop_beat();
+    if (date == 1 && seconds && !clock_view)
+        clock_view = date_view();                        /* the first lock screen is there before our hook: Apple would write it again only at the full minute */
     if (date == 1 && clock_view)
         SAY(clock_view, "update");                       /* off: Apple's own text again */
+}
+
+/* the first lock screen was in the middle of coming when it was looked at: it is on the screen now, but nothing counts */
+static CFRunLoopTimerRef first;
+static void look_again(CFRunLoopTimerRef t, void *info)
+{
+    (void)t, (void)info;
+    CFRelease(first);
+    first = 0;
+    if (seconds && lit && !beat && clock_view && SAY(clock_view, "window"))
+        SAY(clock_view, "update");
 }
 
 static void notice(CFNotificationCenterRef c, void *o, CFStringRef name, const void *obj, CFDictionaryRef info)
@@ -572,6 +585,7 @@ static void begin(CFNotificationCenterRef c, void *o, CFStringRef name, const vo
     CFNotificationCenterAddObserver(here, &lit, notice, CFSTR("SBAwayViewDimmedNotification"), 0, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), &lit, notice, CFSTR(EXTRAS_CHANGED), 0, CFNotificationSuspensionBehaviorDeliverImmediately);
     read_choice();
+    after(&first, 2, look_again);
 }
 
 __attribute__((constructor)) static void start(void)

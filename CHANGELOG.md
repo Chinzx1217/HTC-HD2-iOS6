@@ -26,9 +26,13 @@ Source only, no new package yet. What was tested is in the table.
 | Safari | searches with DuckDuckGo, Bing can be chosen | PC test |
 | Camera | a slow preview; says that this phone has no front camera | not tried |
 | Music | our own player: landscape player, up to three lines of lyrics; stutters while a song plays | our phone |
-| Wi-Fi Share | a new page; one photo was empty after power off in the emulator, cause unknown | our phone |
+| Wi-Fi Share | a new page | our phone |
 | Standby | two timers fewer with the screen off; the saving is not measured | not tried |
 | PC tool | songs, pictures and IPA files that are not encrypted; also for cards with permanent storage | not tried |
+| Island (29 Dec) | comes at once when an app opens or a song starts | emulator |
+| Music (29 Dec) | covers and lyrics are prepared earlier, less is drawn again while a song plays | emulator |
+| AssistiveTouch (29 Dec) | the button hides while Music lies on its side | emulator |
+| Search page (29 Dec) | finds songs; apps and notes were not tried, contacts do not work yet | emulator |
 
 "Emulator" means that it was seen in the emulator on a PC, which is no proof for the phone. Does not work yet: radio reception, focus, video and flash of the camera, sync with iTunes. Calls, messages and data with a SIM card are not confirmed to work.
 

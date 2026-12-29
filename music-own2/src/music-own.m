@@ -10,6 +10,9 @@
 #import <QuartzCore/QuartzCore.h>
 #import <ImageIO/ImageIO.h>
 #import "lyrics.h"
+#include <fcntl.h>
+#include <notify.h>
+#include <unistd.h>
 #ifdef MEASURE
 #include "measure.inc"
 #endif
@@ -203,9 +206,50 @@ static void SetAgain(int how) { again = how; [[NSUserDefaults standardUserDefaul
 - (void)rest;
 - (void)hold;
 - (void)letGo;
+- (void)askLong:(BOOL)on;
 @end
 static Engine *engine;
 static NSString *const Scanned = @"HD2Scanned";
+static BOOL flowCovers;                 /* Cover Flow or the player on its side lies over the pages */
+/* It comes or goes: said to the pages, and to SpringBoard, which takes its floating button away meanwhile (state: our pid and 1, or 0). */
+static NSString *const FlowGoes = @"HD2FlowGoes", *const FlowComes = @"HD2FlowComes";
+@interface UIApplication (AppleTurns)                    /* what Apple's Cover Flow calls, and the same without the message to SpringBoard */
+- (void)setStatusBarOrientation:(UIInterfaceOrientation)way animation:(int)how duration:(double)seconds;
+- (void)setStatusBarOrientation:(UIInterfaceOrientation)way animationParameters:(id)how notifySpringBoardAndFence:(BOOL)tell;
+@end
+@interface NSObject (AppleVolume)                       /* MPVolumeHUDController */
++ (id)sharedInstance;
+- (void)pushContext;
+- (void)popContext;
+@end
+/* SpringBoard shows the volume the way the front app lies, so it has to know that this page lies on its side. When Music has left the front
+ * already it is not told any more: another app may stand there. */
+static void Lies(UIInterfaceOrientation way) {
+	static UIInterfaceOrientation told = UIInterfaceOrientationPortrait;
+	UIApplication *app = [UIApplication sharedApplication];
+	if (app.applicationState == UIApplicationStateBackground) {
+		if (app.statusBarOrientation != way) [app setStatusBarOrientation:way animationParameters:nil notifySpringBoardAndFence:NO];
+		return;
+	}
+	if (told == way && app.statusBarOrientation == way) return;
+	told = way;
+	[app setStatusBarOrientation:way animation:0 duration:0];
+}
+static void Cover(BOOL on) {
+	static int told = -1;
+	if (flowCovers == on) return;
+	flowCovers = on;
+	/* As Apple's Cover Flow: the volume slider of the page below does not count while it is covered, so the volume keys show their picture. */
+	id volume = [NSClassFromString(@"MPVolumeHUDController") sharedInstance];
+	if (on) [volume pushContext];
+	else [volume popContext];
+	[[NSNotificationCenter defaultCenter] postNotificationName:on ? FlowComes : FlowGoes object:nil];
+	if (told < 0 && notify_register_check("org.htcleo.music.landscape", &told)) { told = -1; return; }
+	notify_set_state(told, on ? ((uint64_t)getpid() << 8 | 1) : 0);
+	notify_post("org.htcleo.music.landscape");
+}
+static BOOL asleep;                     /* behind another app or a dark screen */
+static NSString *songAsked;             /* file name from a link, while the songs are still being read */
 static int scanWay;                     /* a held button: -1 back, 1 on, 0 none */
 static int scanLevel;
 static double scanAt, scanLook;         /* when this level began, when it moved last */
@@ -247,6 +291,19 @@ static dispatch_queue_t Beside(void) {
 	if (!line) line = dispatch_queue_create("org.htcleo.beside", NULL);
 	return line;
 }
+/* What can wait: rows of a list, the cover of the next song. Behind everything else, so that neither the finger nor the song that plays waits for it. */
+static dispatch_queue_t Late(void) {
+	static dispatch_queue_t line;
+	if (!line) {
+		line = dispatch_queue_create("org.htcleo.late", NULL);
+		dispatch_set_target_queue(line, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0));
+	}
+	return line;
+}
+enum { ArtSide = 480 };                 /* pixels: a cover is unpacked once to this size, everything else is drawn from it */
+static void LandFetch(NSString *path);
+static void LandWarm(void);
+static NSString *PathOf(int song);
 static double startAt;                  /* seconds, for the next open: only */
 static NSString *const LastSong = @"HD2LastSong", *const LastTime = @"HD2LastTime";
 static UIBackgroundTaskIdentifier holding;      /* the app counts as running, not as suspended, as long as a song plays */
@@ -270,8 +327,29 @@ static BOOL PlayNow(NSURL *url) {       /* what mediaremoted opens when play is 
 	if (reading) [self performSelector:_cmd withObject:nil afterDelay:5];
 	else if (!player.playing) [self drop];
 }
+/* While a song plays a longer sound buffer is asked for, so that a short stop of the sound service is not heard (the plug-in then keeps 8192 frames
+ * ready). One second after the music has stopped the usual size of iOS is asked for again: games and key clicks stay as they are. */
+static BOOL longAsked;
+- (void)askLong:(BOOL)on {
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(askShort) object:nil];
+	if (longAsked == on) return;
+	longAsked = on;
+	NSError *error = nil;
+	BOOL ok = [[AVAudioSession sharedInstance] setPreferredIOBufferDuration:on ? 0.085 : 1024 / 44100.0 error:&error];
+	NSLog(@"HD2Music sound buffer: %@ asked, answer %d %@", on ? @"85 ms" : @"23 ms", ok, error);
+	[self performSelector:@selector(granted) withObject:nil afterDelay:2];
+}
+- (void)askShort { if (!player.playing) [self askLong:NO]; }
+- (void)granted {
+	AVAudioSession *s = [AVAudioSession sharedInstance];
+	NSLog(@"HD2Music sound buffer: wanted %d ms, granted %d ms at %d Hz, playing %d", (int)(s.preferredIOBufferDuration * 1000 + 0.5), (int)(s.IOBufferDuration * 1000 + 0.5), (int)s.sampleRate, player.playing);
+}
 - (void)held {                          /* at every PlayerChanged */
-	if (player.playing) { broken = NO; [self hold]; return; }
+	if (player.playing) { broken = NO; [self hold]; [self ahead]; return; }
+	if (longAsked) {
+		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(askShort) object:nil];
+		[self performSelector:@selector(askShort) withObject:nil afterDelay:1];
+	}
 	if (!holding) return;
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(letGo) object:nil];
 	[self performSelector:@selector(letGo) withObject:nil afterDelay:broken ? 600 : 10];
@@ -281,8 +359,51 @@ static BOOL PlayNow(NSURL *url) {       /* what mediaremoted opens when play is 
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	[d setObject:((Song *)[songs objectAtIndex:current])->_path forKey:LastSong];
 	[d setDouble:player.currentTime forKey:LastTime];
-	if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) dispatch_async(Beside(), ^{ [d synchronize]; });
+	/* A write keeps the card busy, and the song and an app that opens wait for it: while a song plays the place is written 20 seconds later. */
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(write) object:nil];
+	if (player.playing) [self performSelector:@selector(write) withObject:nil afterDelay:20];
+	else if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [self write];
 	else [d synchronize];
+}
+- (void)write { dispatch_async(Late(), ^{ [[NSUserDefaults standardUserDefaults] synchronize]; }); }
+/* A little of the song, 2.5 MB (a minute and more), is read ahead of the place that plays, so that the player does not wait for the card while another
+ * app opens. It lies in the file cache of the system, which may take it back at any time; Music keeps nothing. Looked at every 15 s while a song
+ * plays. After a memory warning no more until the next song. */
+static BOOL aheadOff, aheadBusy;
+static int aheadOf = -1;
+static long long aheadTo;               /* read up to here */
+- (void)lowMemory { aheadOff = YES; }
+- (void)ahead {
+	enum { Piece = 64 << 10, Window = 5 << 19 };
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(ahead) object:nil];
+	if (aheadOff || !player.playing || current < 0 || player.duration < 1) return;
+	[self performSelector:@selector(ahead) withObject:nil afterDelay:15];
+	if (aheadBusy) return;
+	aheadBusy = YES;
+	const int index = current;
+	const double part = MIN(1, player.currentTime / player.duration);
+	const long long done = aheadOf == index ? aheadTo : 0;
+	NSString *path = PathOf(index);
+	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+		int file = open([path fileSystemRepresentation], O_RDONLY);
+		char *hand = file < 0 ? NULL : malloc(Piece);
+		long long all = file < 0 ? 0 : lseek(file, 0, SEEK_END), here = (long long)(all * part), to = MIN(all, here + Window);
+		long long at = done >= here && done <= to ? done : here;        /* the finger went to another place: from there */
+		while (hand && at < to && current == index && !aheadOff) {
+			ssize_t n = pread(file, hand, Piece, at);
+			if (n <= 0) break;
+			at += n;
+			usleep(40000);
+		}
+		free(hand);
+		if (file >= 0) close(file);
+		dispatch_async(dispatch_get_main_queue(), ^{
+			aheadBusy = NO;
+			aheadOf = index;
+			aheadTo = at;
+			if (current != index) [self ahead];
+		});
+	});
 }
 /* Play from outside: go on where it stopped, else the last song at its place, else the first song. No songs: nothing. */
 - (void)begin {
@@ -308,21 +429,35 @@ static BOOL PlayNow(NSURL *url) {       /* what mediaremoted opens when play is 
 		artwork = nil;
 		cover = nil;
 		coverCame = NO;
-		int index = current;
-		NSString *path = s->_path;
-		dispatch_async(Beside(), ^{
+		int index = current, after = Step(1);
+		NSString *path = s->_path, *next = after == current ? nil : ((Song *)[songs objectAtIndex:after])->_path;
+		BOOL seen = [UIApplication sharedApplication].applicationState != UIApplicationStateBackground;
+		if (seen) [HD2LyricsView prepare:path];
+		dispatch_async(seen ? Beside() : Late(), ^{             /* unseen: behind everything else, only the lock screen wants it */
+			if (artworkOf != index) return;
 			NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-			UIImage *image = artworkOf == index ? [SmallCover(path, 480) retain] : nil;
-			MPMediaItemArtwork *small = [ArtworkOf(image) retain];
-			[pool release];
-			dispatch_async(dispatch_get_main_queue(), ^{
-				if (artworkOf != index || coverCame) { [image release]; [small release]; return; }
-				cover = image;
-				artwork = small;
+			UIImage *image = SmallCover(path, ArtSide);
+			dispatch_async(dispatch_get_main_queue(), ^{    /* the page first, the small one for the lock screen after it */
+				if (artworkOf != index || coverCame) return;
+				cover = [image retain];
 				coverCame = YES;
 				[[NSNotificationCenter defaultCenter] postNotificationName:CoverCame object:nil];
-				if (small) [self tell];
 			});
+			if (seen) LandFetch(path);              /* so the player on its side is there when the phone is turned */
+			MPMediaItemArtwork *small = ArtworkOf(image);
+			if (small) dispatch_async(dispatch_get_main_queue(), ^{
+				if (artworkOf != index || artwork) return;
+				artwork = [small retain];
+				[self tell];
+			});
+			[pool release];
+			if (seen) LandWarm();
+		});
+		if (next) dispatch_async(Late(), ^{
+			NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+			(void)SmallCover(next, ArtSide);
+			if (seen) [HD2LyricsView prepare:next];
+			[pool release];
 		});
 	}
 	NSMutableDictionary *d = [NSMutableDictionary dictionary];
@@ -357,6 +492,7 @@ static BOOL PlayNow(NSURL *url) {       /* what mediaremoted opens when play is 
 - (void)open:(int)index {
 	if (index < 0 || index >= (int)[songs count]) return;
 	[self hold];            /* before the old song goes */
+	aheadOff = NO;
 	player.delegate = nil;
 	[player stop];
 	[player release];
@@ -365,6 +501,7 @@ static BOOL PlayNow(NSURL *url) {       /* what mediaremoted opens when play is 
 	Song *s = [songs objectAtIndex:index];
 	NSError *error = nil;
 	[[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:NULL];
+	[self askLong:YES];
 	[[AVAudioSession sharedInstance] setActive:YES error:NULL];
 	player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:s->_path] error:&error];
 	player.delegate = self;
@@ -384,7 +521,7 @@ static BOOL PlayNow(NSURL *url) {       /* what mediaremoted opens when play is 
 - (void)toggle {
 	[self rest];
 	broken = NO;
-	if (player.playing) [player pause]; else { [self hold]; [player play]; }
+	if (player.playing) [player pause]; else { [self hold]; [self askLong:YES]; [player play]; }
 	[[NSNotificationCenter defaultCenter] postNotificationName:PlayerChanged object:nil];
 }
 /* As on an iPhone: pulling out the headphones (or losing a Bluetooth headset) pauses, the loudspeaker does not go on. */
@@ -441,6 +578,7 @@ static BOOL PlayNow(NSURL *url) {       /* what mediaremoted opens when play is 
 }
 - (void)audioPlayerEndInterruption:(AVAudioPlayer *)p withOptions:(NSUInteger)flags {
 	(void)flags;
+	[self askLong:YES];
 	[p play];
 	[[NSNotificationCenter defaultCenter] postNotificationName:PlayerChanged object:nil];
 }
@@ -468,7 +606,7 @@ static UIImage *Sign(int kind) {
 	return image;
 }
 /* The grey note Apple shows for songs without a cover. */
-static UIImage *NoteCover(void) {
+static UIImage *DrawnNote(void) {
 	UIGraphicsBeginImageContextWithOptions(CGSizeMake(320, 320), YES, 0);
 	CGContextRef c = UIGraphicsGetCurrentContext();
 	CGFloat parts[8] = { 0.97f, 0.97f, 0.98f, 1, 0.80f, 0.82f, 0.85f, 1 };
@@ -487,6 +625,12 @@ static UIImage *NoteCover(void) {
 	UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
 	UIGraphicsEndImageContext();
 	return image;
+}
+
+static UIImage *NoteCover(void) {
+	static UIImage *kept;
+	@synchronized([Song class]) { if (!kept) kept = [DrawnNote() retain]; }
+	return kept;
 }
 
 /* Part of music.m (build.py puts it in front of "Now Playing"): albums, the track list, and Cover Flow when the phone lies on its side.
@@ -568,19 +712,93 @@ static int AlbumOf(int song) {
 		if ([((Album *)[all objectAtIndex:i])->_tracks containsObject:[NSNumber numberWithInt:song]]) return i;
 	return 0;
 }
-/* The cover made small while it is decoded: a 1400 x 1400 JPEG never stands in the memory at its full size. */
-static UIImage *SmallCover(NSString *path, int side) {
-	NSData *data = CoverData(path);
-	if (!data) return nil;
+/* A cover, no side longer than this, in the byte order of the screen. The JPEG is asked for at a half, a quarter or an eighth where that is enough
+ * (an option of the phone's own ImageIO), so a 1400 x 1400 picture never stands in the memory at its full size. */
+static CGContextRef Paper(size_t w, size_t h);
+static UIImage *Unpacked(NSData *data, int side) {
+#ifdef MEASURE
+	double began = CACurrentMediaTime();
+#endif
 	CGImageSourceRef source = CGImageSourceCreateWithData((CFDataRef)data, NULL);
 	if (!source) return nil;
-	NSDictionary *how = [NSDictionary dictionaryWithObjectsAndKeys:(id)kCFBooleanTrue, kCGImageSourceCreateThumbnailFromImageAlways,
-	                     [NSNumber numberWithInt:side], kCGImageSourceThumbnailMaxPixelSize, nil];
-	CGImageRef small = CGImageSourceCreateThumbnailAtIndex(source, 0, (CFDictionaryRef)how);
+	NSDictionary *about = [(NSDictionary *)CGImageSourceCopyPropertiesAtIndex(source, 0, NULL) autorelease];
+	float w = [[about objectForKey:(id)kCGImagePropertyPixelWidth] floatValue], h = [[about objectForKey:(id)kCGImagePropertyPixelHeight] floatValue], most = MAX(w, h);
+	int part = 1;
+	while (part < 8 && most / (part * 2) >= side) part *= 2;
+	NSDictionary *how = [NSDictionary dictionaryWithObjectsAndKeys:[NSNumber numberWithInt:part], @"kCGImageSourceSubsampleFactor", (id)kCFBooleanFalse, kCGImageSourceShouldCache, nil];
+	CGImageRef raw = w >= 1 && h >= 1 ? CGImageSourceCreateImageAtIndex(source, 0, (CFDictionaryRef)how) : NULL;
 	CFRelease(source);
-	if (!small) return nil;
-	UIImage *image = [UIImage imageWithCGImage:small];
-	CGImageRelease(small);
+	if (!raw) return nil;
+	float by = MIN(1.f, side / most);
+	CGRect r = CGRectMake(0, 0, MAX(1.f, roundf(w * by)), MAX(1.f, roundf(h * by)));
+	CGContextRef c = Paper((size_t)r.size.width, (size_t)r.size.height);
+	UIImage *image = nil;
+	if (c) {
+		CGContextSetInterpolationQuality(c, kCGInterpolationMedium);
+		CGContextDrawImage(c, r, raw);
+		CGImageRef made = CGBitmapContextCreateImage(c);
+		CGContextRelease(c);
+		if (made) image = [UIImage imageWithCGImage:made];
+		CGImageRelease(made);
+	}
+	CGImageRelease(raw);
+#ifdef MEASURE
+	unpackLast = (int)((CACurrentMediaTime() - began) * 1000);
+	unpackMost = MAX(unpackMost, unpackLast);
+	unpackCount++;
+#endif
+	return image;
+}
+/* The last covers at 480, known by what is in them: the songs of one album have the same picture and unpack it once. @synchronized */
+@interface Art : NSObject { @public unsigned long long _mark; UIImage *_image; }
+@end
+@implementation Art
+- (void)dealloc { [_image release]; [super dealloc]; }
+@end
+static NSMutableArray *arts;                    /* the newest last */
+static NSMutableDictionary *artMarks;           /* path -> mark, 0 = has no cover */
+static unsigned long long MarkOf(NSData *data) {
+	const unsigned char *b = [data bytes];
+	size_t n = [data length], some = MIN(n, (size_t)2048), from[3] = { 0, (n - some) / 2, n - some };
+	unsigned long long mark = 14695981039346656037ULL ^ n;
+	for (int i = 0; i < 3; i++) for (size_t k = 0; k < some; k++) mark = (mark ^ b[from[i] + k]) * 1099511628211ULL;
+	return mark ? mark : 1;
+}
+static UIImage *ArtKnown(unsigned long long mark) {     /* inside of the lock */
+	for (Art *a in arts) if (a->_mark == mark) {
+		[[a retain] autorelease];
+		[arts removeObject:a];
+		[arts addObject:a];
+		return [[a->_image retain] autorelease];
+	}
+	return nil;
+}
+/* At least so large, or as large as the file has it; nil = no cover. Any thread. */
+static UIImage *SmallCover(NSString *path, int side) {
+	UIImage *image = nil;
+	NSNumber *known;
+	unsigned long long mark;
+	@synchronized([Art class]) {
+		known = [[[artMarks objectForKey:path] retain] autorelease];
+		if (known) image = ArtKnown([known unsignedLongLongValue]);
+	}
+	if (image || (known && ![known unsignedLongLongValue])) return image;
+	NSData *data = CoverData(path);
+	mark = [data length] ? MarkOf(data) : 0;
+	@synchronized([Art class]) {
+		if (!artMarks) { artMarks = [[NSMutableDictionary alloc] init]; arts = [[NSMutableArray alloc] init]; }
+		[artMarks setObject:[NSNumber numberWithUnsignedLongLong:mark] forKey:path];
+		if (mark) image = ArtKnown(mark);
+	}
+	if (image || !mark) return image;
+	image = Unpacked(data, side);
+	if (image && side == ArtSide) @synchronized([Art class]) {
+		Art *a = [[[Art alloc] init] autorelease];
+		a->_mark = mark;
+		a->_image = [image retain];
+		[arts addObject:a];
+		while ([arts count] > (asleep ? 2 : 6)) [arts removeObjectAtIndex:0];
+	}
 	return image;
 }
 
@@ -699,12 +917,13 @@ static float ColumnOf(Album *a, float size) {
 		self.indicatorStyle = UIScrollViewIndicatorStyleWhite;
 		self.dataSource = self;
 		self.delegate = self;
-		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reloadData) name:PlayerChanged object:nil];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(marks) name:PlayerChanged object:nil];
 	}
 	return self;
 }
 - (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; [_album release]; [super dealloc]; }
 - (void)setBoss:(id)boss { _boss = boss; }
+- (void)marks { for (NSIndexPath *p in [self indexPathsForVisibleRows]) if (p.row < (int)[_album->_tracks count]) [(TrackRow *)[self cellForRowAtIndexPath:p] playing:[[_album->_tracks objectAtIndex:p.row] intValue] == current]; }
 - (void)setAlbum:(Album *)album {
 	if (album == _album) return;
 	[_album release];
@@ -753,7 +972,7 @@ enum { Slots = 13, Keep = 9 };
 @interface Land : UIView {
 	Flow *_below;                           /* not retained: it owns this view */
 	CALayer *_ground, *_stage, *_face[2], *_mirror[2], *_back;
-	int _front, _song, _ready, _way;        /* _ready: whose album stands below with a picture of its back */
+	int _front, _song, _writes[2], _ready, _way;    /* _ready: whose album stands below with a picture of its back */
 	UIView *_names[2], *_controls;
 	UILabel *_line[2][3], *_past, *_left;
 	UISlider *_bar;
@@ -772,6 +991,7 @@ enum { Slots = 13, Keep = 9 };
 - (void)lie:(BOOL)left;
 - (void)end;
 @end
+static void ListForget(void), ListAwake(void);  /* the small covers of the lists */
 static BOOL PageSeen(void);                     /* Now Playing is on the screen */
 
 @interface Flow : NSObject <UIScrollViewDelegate> {
@@ -800,6 +1020,7 @@ static BOOL PageSeen(void);                     /* Now Playing is on the screen 
 - (void)landGone;
 @end
 static Flow *flow;
+static volatile int flowAt;                     /* the album in the middle, also read beside the main thread */
 
 /* Cover and reflection as one opaque picture, so that each cover is one layer. */
 static UIImage *Mirrored(UIImage *cover) {
@@ -862,12 +1083,9 @@ static LandPicture *LandKnown(NSString *path) {
 	}
 	return found;
 }
-static LandPicture *LandMake(NSString *path) {                  /* any thread */
-	LandPicture *p = LandKnown(path);
-	if (p) return p;
+static LandPicture *LandDrawn(NSString *path, UIImage *art) {   /* any thread */
+	LandPicture *p;
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-	UIImage *art = SmallCover(path, LandSide);
-	if (!art) art = NoteCover();
 	p = [[LandPicture alloc] init];
 	p->_path = [path copy];
 	CGContextRef c = Paper(LandSide, LandSide), m = Paper(LandSide, LandMirror);
@@ -889,28 +1107,37 @@ static LandPicture *LandMake(NSString *path) {                  /* any thread */
 	}
 	CGContextRelease(c);
 	CGContextRelease(m);
-	@synchronized([LandPicture class]) {
-		if (!landPictures) landPictures = [[NSMutableArray alloc] init];
-		[landPictures addObject:p];
-		while ([landPictures count] > 4) [landPictures removeObjectAtIndex:0];
-	}
 	[pool release];
 	return [p autorelease];
 }
+static LandPicture *LandNote(void) {                            /* stands there until the cover comes */
+	static LandPicture *kept;
+	@synchronized([LandPicture class]) { if (!kept) kept = [LandDrawn(@"", NoteCover()) retain]; }
+	return kept;
+}
+/* Cover and words of a song made ready, not on the main thread. */
+static NSString *const LandCame = @"HD2LandCame";
+static void LandFetch(NSString *path) {
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	if (!LandKnown(path)) {
+		UIImage *art = SmallCover(path, ArtSide);
+		LandPicture *p = LandDrawn(path, art ? art : NoteCover());
+		@synchronized([LandPicture class]) {
+			if (!landPictures) landPictures = [[NSMutableArray alloc] init];
+			[landPictures addObject:p];
+			while ([landPictures count] > 5) [landPictures removeObjectAtIndex:0];
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{ [[NSNotificationCenter defaultCenter] postNotificationName:LandCame object:p]; });
+	}
+	(void)[HD2LyricsView knows:path];
+	[pool release];
+}
 static NSString *PathOf(int song) { return ((Song *)[songs objectAtIndex:song])->_path; }
-/* Then go(), at once if the picture is there; go() is called on the main thread. */
+/* The picture is made if it is not there; go() does not wait for it: LandCame puts it in its place. */
 static void LandReady(int song, void (^go)(void)) {
 	NSString *path = PathOf(song);
-	if (LandKnown(path) && !go) return;
-	if (go && LandKnown(path)) { go(); return; }
-	__block void (^hold)(void) = go ? [go copy] : nil;      /* let go on the main thread only: views may hang on it */
-	dispatch_async(Beside(), ^{
-		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-		(void)LandMake(path);
-		(void)[HD2LyricsView knows:path];
-		[pool release];
-		if (hold) dispatch_async(dispatch_get_main_queue(), ^{ hold(); [hold release]; });
-	});
+	if (!LandKnown(path)) dispatch_async(Beside(), ^{ LandFetch(path); });
+	if (go) go();
 }
 
 typedef struct { double x, y, w, h, rx, ry, rz, z, light; } LandPose;
@@ -970,8 +1197,15 @@ static void LandFade(CALayer *l, double seconds, double t0, double t1, float fro
 	if (from != to) LandKeys(l, @"opacity", o, seconds);
 	if (dx0 != dx1) LandKeys(l, @"transform.translation.x", m, seconds);
 }
-static UIImage *Bigger(NSBundle *of, NSString *name, float by) {        /* Apple's picture, read on the phone, scaled once */
-	UIImage *i = [UIImage imageWithContentsOfFile:[of pathForResource:name ofType:@"png"]];
+static UIImage *Bigger(NSBundle *of, NSString *name, float by) {        /* Apple's picture, read on the phone, scaled once and kept */
+	static NSMutableDictionary *kept;
+	UIImage *i;
+	@synchronized([Flow class]) {
+		if (!kept) kept = [[NSMutableDictionary alloc] init];
+		i = [[[kept objectForKey:name] retain] autorelease];
+	}
+	if (i) return i;
+	i = [UIImage imageWithContentsOfFile:[of pathForResource:name ofType:@"png"]];
 	if (!i) return nil;
 	CGSize s = CGSizeMake(roundf(CGImageGetWidth(i.CGImage) * by), roundf(CGImageGetHeight(i.CGImage) * by));
 	UIGraphicsBeginImageContextWithOptions(s, NO, 1);
@@ -979,7 +1213,31 @@ static UIImage *Bigger(NSBundle *of, NSString *name, float by) {        /* Apple
 	[i drawInRect:CGRectMake(0, 0, s.width, s.height)];
 	i = UIGraphicsGetImageFromCurrentImageContext();
 	UIGraphicsEndImageContext();
+	if (i) @synchronized([Flow class]) { [kept setObject:i forKey:name]; }
 	return i;
+}
+static UIImage *NoCover(void) {
+	static UIImage *kept;
+	@synchronized([Album class]) { if (!kept) kept = [Mirrored(NoteCover()) retain]; }
+	return kept;
+}
+/* Once, beside the main thread: what the first turn of the phone would otherwise have to draw. */
+static void LandWarm(void) {
+	static BOOL done;
+	if (done) return;
+	done = YES;
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	NSBundle *media = [NSBundle bundleForClass:[MPVolumeView class]];
+	(void)NoCover();
+	(void)LandNote();
+	(void)Bigger(Apple(), @"now-playing-transport-previous", 1.95f);
+	(void)Bigger(Apple(), @"now-playing-transport-play", 1.95f);
+	(void)Bigger(Apple(), @"now-playing-transport-pause", 1.95f);
+	(void)Bigger(Apple(), @"now-playing-transport-next", 1.95f);
+	(void)Bigger(media, @"now-playing-scrub-filled", 1.5f);
+	(void)Bigger(media, @"now-playing-scrub-unfilled", 1.5f);
+	(void)Bigger(media, @"now-playing-scrub-knob", 1.55f);
+	[pool release];
 }
 static UIImage *WordsKey(BOOL down) {                           /* like the black buttons of Now Playing */
 	CGRect r = CGRectMake(0, 0, 112, 42);
@@ -1007,10 +1265,37 @@ static UIImage *WordsKey(BOOL down) {                           /* like the blac
 	[n addObserver:self selector:@selector(gone) name:UIApplicationDidEnterBackgroundNotification object:nil];
 	[n addObserver:self selector:@selector(played) name:PlayerChanged object:nil];
 	[n addObserver:self selector:@selector(turned) name:SongsCame object:nil];
+	[n addObserver:self selector:@selector(tight) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
 	[[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
 }
-- (void)gone { _away = YES; _large = _land != nil; [self close]; }
-- (void)back { _away = NO; [self turned]; }
+/* The phone needs the memory, or nobody sees this app: every picture that can be made again goes. What is on the screen, the cover of the song that
+ * plays and its words stay, and those of the next song, so that nothing is unpacked twice behind another app. The sound needs none of it. */
+- (void)tight {
+	NSString *now = current >= 0 && player ? PathOf(current) : nil, *next = now && [queue count] > 1 ? PathOf(Step(1)) : nil;
+	@synchronized([Art class]) {
+		NSNumber *a = now ? [artMarks objectForKey:now] : nil, *b = next ? [artMarks objectForKey:next] : nil;
+		for (int i = (int)[arts count] - 1; i >= 0; i--) {
+			unsigned long long mark = ((Art *)[arts objectAtIndex:i])->_mark;
+			if (!(a && [a unsignedLongLongValue] == mark) && !(b && [b unsignedLongLongValue] == mark)) [arts removeObjectAtIndex:i];
+		}
+	}
+	@synchronized([LandPicture class]) {
+		for (int i = (int)[landPictures count] - 1; i >= 0; i--)
+			if (!now || ![((LandPicture *)[landPictures objectAtIndex:i])->_path isEqualToString:now]) [landPictures removeObjectAtIndex:i];
+	}
+	[HD2LyricsView keepOnly:now and:next];
+	ListForget();
+	if (_window) return;
+	[_images release];
+	_images = nil;
+}
+- (void)gone { _away = asleep = YES; _large = _land != nil; [self close]; [self tight]; }
+- (void)back {
+	_away = asleep = NO;
+	ListAwake();
+	[self turned];
+	if (!flowCovers) Lies(UIInterfaceOrientationPortrait);
+}
 - (void)turned {
 	if (_away || [UIApplication sharedApplication].applicationState == UIApplicationStateBackground) return;
 	UIDeviceOrientation o = [UIDevice currentDevice].orientation;
@@ -1037,23 +1322,28 @@ static UIImage *WordsKey(BOOL down) {                           /* like the blac
 			_canvas.transform = t;
 			[_land lie:o == UIDeviceOrientationLandscapeLeft];
 		}
+		Lies(o == UIDeviceOrientationLandscapeLeft ? UIInterfaceOrientationLandscapeRight : UIInterfaceOrientationLandscapeLeft);
 	} else if (o == UIDeviceOrientationPortrait && _shown) {
 		_shown = NO;
+		Lies(UIInterfaceOrientationPortrait);
+		Cover(NO);              /* the page below is right before it is seen */
 		[UIView animateWithDuration:0.35 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{ _window.alpha = 0; }
 		                 completion:^(BOOL done) { (void)done; if (!_shown) [self close]; }];
 	}
 }
-/* Everything goes away with it: in portrait Cover Flow costs no memory. */
+/* The views go away with it. The covers near the last place stay, 19 at most (7 MB), so that the next turn shows them at once; tight lets them go. */
 - (void)close {
 	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(ready) object:nil];
 	_shown = _busy = NO;
+	if (flowCovers) Lies(UIInterfaceOrientationPortrait);
+	Cover(NO);
 	if (!_window) return;
 	[self landGone];
 	_scroll.delegate = nil;
 	_window.hidden = YES;
 	for (int i = 0; i < Slots; i++) _slot[i] = nil;
-	[_front release]; [_back release]; [_canvas release]; [_images release]; [_none release]; [_window release];
-	_front = nil; _back = nil; _canvas = nil; _images = nil; _none = nil; _window = nil;
+	[_front release]; [_back release]; [_canvas release]; [_window release];
+	_front = nil; _back = nil; _canvas = nil; _window = nil;
 	_stage = _dark = _card = nil;
 	_scroll = nil; _tracks = nil; _play = nil;
 	_name = _artist = _backName = _backArtist = nil;
@@ -1068,11 +1358,15 @@ static UIImage *WordsKey(BOOL down) {                           /* like the blac
 }
 - (void)open {
 	_shown = YES;
+	Cover(YES);
 	if (_window) return;
 	_open = _said = -1;
-	_images = [[NSMutableDictionary alloc] init];
-	_none = [Mirrored(NoteCover()) retain];
-	if (!_work) _work = dispatch_queue_create("covers", NULL);
+	if (!_images) _images = [[NSMutableDictionary alloc] init];
+	_none = NoCover();
+	if (!_work) {
+		_work = dispatch_queue_create("covers", NULL);
+		dispatch_set_target_queue(_work, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0));
+	}
 	_window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
 	_window.windowLevel = UIWindowLevelStatusBar + 1;          /* over the status bar: that one and the list below stay as they are */
 	_window.backgroundColor = [UIColor blackColor];
@@ -1203,6 +1497,14 @@ static UIImage *WordsKey(BOOL down) {                           /* like the blac
 	for (NSNumber *n in a->_tracks) [paths addObject:((Song *)[songs objectAtIndex:[n intValue]])->_path];
 	NSMutableDictionary *mine = _images;
 	dispatch_async(_work, ^{
+		if (abs(index - flowAt) > Keep) {               /* gone by meanwhile */
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (mine != _images) return;
+				if ([mine objectForKey:key] == (id)[NSNull null]) [mine removeObjectForKey:key];
+				if (_window && abs(index - flowAt) <= Slots / 2) [self want:index];
+			});
+			return;
+		}
 		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 		UIImage *image = nil;
 		for (NSString *p in paths) if ((image = SmallCover(p, PIXELS))) break;
@@ -1253,7 +1555,7 @@ static UIImage *WordsKey(BOOL down) {                           /* like the blac
 	}
 	[CATransaction commit];
 	if (mid != _said) {
-		_said = mid;
+		_said = flowAt = mid;
 		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(ready) object:nil];
 		[self performSelector:@selector(ready) withObject:nil afterDelay:0.3];
 		Album *a = [Albums() objectAtIndex:mid];
@@ -1384,7 +1686,7 @@ static UIImage *WordsKey(BOOL down) {                           /* like the blac
 - (id)initWithFlow:(Flow *)below {
 	if (!(self = [super initWithFrame:CGRectMake(0, 0, 800, 480)])) return nil;
 	_below = below;
-	_song = _ready = -1;
+	_song = _ready = _writes[0] = _writes[1] = -1;
 	self.opaque = NO;
 	self.multipleTouchEnabled = NO;
 	_ground = [self layer:CGRectMake(0, 0, 800, 480) in:self.layer];
@@ -1453,6 +1755,7 @@ static UIImage *WordsKey(BOOL down) {                           /* like the blac
 	NSNotificationCenter *c = [NSNotificationCenter defaultCenter];
 	[c addObserver:self selector:@selector(changed) name:PlayerChanged object:nil];
 	[c addObserver:self selector:@selector(times) name:Scanned object:nil];
+	[c addObserver:self selector:@selector(came:) name:LandCame object:nil];
 	[c addObserver:self selector:@selector(watch) name:UIApplicationDidBecomeActiveNotification object:nil];
 	[c addObserver:self selector:@selector(unwatch) name:UIApplicationWillResignActiveNotification object:nil];
 	return self;
@@ -1481,9 +1784,21 @@ static UIImage *WordsKey(BOOL down) {                           /* like the blac
 	_line[k][0].text = s->_artist;
 	_line[k][1].text = s->_title;
 	_line[k][2].text = s->_album;
-	LandPicture *p = LandMake(s->_path);
+	LandPicture *p = LandKnown(s->_path);
+	if (!p) p = LandNote();
+	_writes[k] = song;
 	_face[k].contents = (id)p->_face;
 	_mirror[k].contents = (id)p->_under;
+}
+- (void)came:(NSNotification *)n {
+	LandPicture *p = [n object];
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	for (int k = 0; k < 2; k++) if (_writes[k] >= 0 && [PathOf(_writes[k]) isEqualToString:p->_path]) {
+		_face[k].contents = (id)p->_face;
+		_mirror[k].contents = (id)p->_under;
+	}
+	[CATransaction commit];
 }
 - (void)times {
 	if (_song < 0) return;
@@ -1860,7 +2175,8 @@ enum { TopBar = 64, LowBar = 96 };
 	MPVolumeView *_route;                   /* only for its button: where the sound goes */
 	UIButton *_play, *_again, *_mix;
 	NSTimer *_timer;
-	int _shown, _pictured;
+	int _shown, _pictured, _second;
+	double _long;                           /* what the slider was told */
 	double _asked;                          /* seconds the finger wants, -1 = none */
 	BOOL _dragging;
 }
@@ -2043,7 +2359,8 @@ enum { TopBar = 64, LowBar = 96 };
 		[_words setSong:s->_path];
 		[self sign];
 		[_names setTitles:[NSArray arrayWithObjects:s->_artist ? s->_artist : @"", s->_title, s->_album ? s->_album : @"", nil]];
-		[_names setMarqueeScrollingActive:YES];
+		[_names setMarqueeScrollingActive:!flowCovers];
+		_long = -1;
 	}
 	[self number];
 	[self modes];
@@ -2065,16 +2382,20 @@ enum { TopBar = 64, LowBar = 96 };
 	[self performSelector:@selector(ready) withObject:nil afterDelay:0.3];
 }
 - (void)ready { for (int i = 1; i < 3; i++) if (i != _side) Draw(_sides[i].layer); }
+/* Nothing is drawn while nobody can see it: in the background, or under the player on its side. */
 - (void)tick {
-	if ([UIApplication sharedApplication].applicationState == UIApplicationStateBackground) return;
+	if (flowCovers || [UIApplication sharedApplication].applicationState == UIApplicationStateBackground) return;
 	double length = player.duration, at = player.currentTime;
+	_second = (int)at;
 	[self routes];
 	if (!_dragging) {
-		[_place setDuration:length];
+		if (length != _long) { _long = length; [_place setDuration:length]; }
 		[_place setValue:at animated:NO];
 	}
 	if (_side == 2) [_words setTime:at playing:player.playing];
 }
+/* The timer: nothing on the page changes before the next second does. */
+- (void)beat { if (flowCovers) return; if ((int)player.currentTime != _second) [self tick]; else if (!player.playing) [self routes]; }
 /* MPDetailSlider: the finger may slide down to move slower, Apple's words say how slow. The song goes there when the finger leaves. */
 - (void)scrubs:(BOOL)on {
 	_dragging = on;
@@ -2111,14 +2432,37 @@ enum { TopBar = 64, LowBar = 96 };
 	bar.barStyle = UIBarStyleBlack;
 	bar.shadowImage = [[[UIImage alloc] init] autorelease];
 	[bar setBackgroundImage:Look(@"now-playing-nav-bar") forBarMetrics:UIBarMetricsDefault];
-	[_names setMarqueeScrollingActive:YES];
-	_timer = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+	[_names setMarqueeScrollingActive:!flowCovers];
+	NSNotificationCenter *c = [NSNotificationCenter defaultCenter];
+	[c addObserver:self selector:@selector(under) name:FlowComes object:nil];
+	[c addObserver:self selector:@selector(awake) name:FlowGoes object:nil];
+	[c addObserver:self selector:@selector(awake) name:UIApplicationDidBecomeActiveNotification object:nil];
+	[c addObserver:self selector:@selector(stopTimer) name:UIApplicationDidEnterBackgroundNotification object:nil];
+	[self startTimer];
 	[self show];
+}
+- (void)stopTimer { [_timer invalidate]; _timer = nil; }
+- (void)startTimer {
+	[self stopTimer];
+	if (!flowCovers) _timer = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(beat) userInfo:nil repeats:YES];
+}
+- (void)under {                                 /* the player on its side comes over this page */
+	[self stopTimer];
+	[_words setTime:player.currentTime playing:NO];
+	[self performSelector:@selector(still) withObject:nil afterDelay:0.5];
+}
+- (void)still { if (flowCovers) [_names setMarqueeScrollingActive:NO]; }
+- (void)awake {                                 /* seen again */
+	if (flowCovers) return;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(still) object:nil];
+	[_names setMarqueeScrollingActive:YES];
+	[self startTimer];
+	[self tick];
 }
 - (void)viewWillDisappear:(BOOL)animated {
 	[super viewWillDisappear:animated];
-	[_timer invalidate];
-	_timer = nil;
+	[self stopTimer];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(still) object:nil];
 	[_names setMarqueeScrollingActive:NO];
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 }
@@ -2191,43 +2535,67 @@ static NSArray *Playlists(void) {
 	return all;
 }
 
-/* ---- small covers for the lists: made beside the main thread, one after the other, the newest 60 are kept ---- */
+/* ---- small covers for the lists: made beside the main thread, the row that came last first, the newest 200 are kept (17 KB each) ---- */
 static NSString *const SmallCame = @"HD2SmallCame";
+static NSCache *listCovers;
+static NSMutableArray *asked;                   /* the newest last; @synchronized */
+static void ListForget(void) { [listCovers removeAllObjects]; }
+static NSNumber *making;
+static void ListNext(void);
+/* The rows that were still waiting when the app went away. */
+static void ListAwake(void) {
+	int n;
+	if (!asked) return;
+	@synchronized(asked) { n = (int)[asked count]; }
+	while (n-- > 0) ListNext();
+}
 static UIImage *ListCover(int song) {
-	static NSCache *kept;
-	static NSMutableSet *asked;
-	if (!kept) { kept = [[NSCache alloc] init]; kept.countLimit = 60; asked = [[NSMutableSet alloc] init]; }
-	NSNumber *key = [NSNumber numberWithInt:song];
-	UIImage *i = [kept objectForKey:key];
+	if (!listCovers) { listCovers = [[NSCache alloc] init]; listCovers.countLimit = 200; asked = [[NSMutableArray alloc] init]; }
+	NSNumber *row = [NSNumber numberWithInt:song];
+	UIImage *i = [listCovers objectForKey:row];
 	if (i) return i;
-	if (![asked containsObject:key]) {
-		[asked addObject:key];
-		NSString *path = ((Song *)[songs objectAtIndex:song])->_path;
-		dispatch_async(Beside(), ^{
-			NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-			UIImage *raw = SmallCover(path, 74), *made = nil;
-			if (raw) {                              /* 44 x 40 points = 66 x 66 pixels, square on the glass; drawn here, not while the list moves */
-				CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-				CGContextRef c = CGBitmapContextCreate(NULL, 66, 66, 8, 66 * 4, space, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
-				CGColorSpaceRelease(space);
-				if (c) {
-					CGContextDrawImage(c, CGRectMake(0, 0, 66, 66), raw.CGImage);
-					CGImageRef p = CGBitmapContextCreateImage(c);
-					CGContextRelease(c);
-					made = [[UIImage alloc] initWithCGImage:p];
-					CGImageRelease(p);
-				}
-			}
-			[pool release];
-			dispatch_async(dispatch_get_main_queue(), ^{
-				UIImage *put = made ? made : Look(@"CoverFlowPlaceHolder44");
-				if (put) { [kept setObject:put forKey:key]; [asked removeObject:key]; }       /* nothing at all: not asked again */
-				[made release];
-				[[NSNotificationCenter defaultCenter] postNotificationName:SmallCame object:key];
-			});
-		});
+	BOOL there;
+	@synchronized(asked) {
+		there = [asked containsObject:row] || [making isEqual:row];
+		if (![making isEqual:row]) { [asked removeObject:row]; [asked addObject:row]; }
+		while ([asked count] > 24) [asked removeObjectAtIndex:0];       /* rows that went by; they ask again when they come back */
 	}
+	if (!there) ListNext();
 	return nil;
+}
+static void ListNext(void) {
+	dispatch_async(Late(), ^{
+		if (asleep) return;                     /* nobody sees the list: ListAwake asks again */
+		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+		NSNumber *key;
+		@synchronized(asked) {
+			key = [[asked lastObject] retain];
+			if (key) { making = key; [asked removeLastObject]; }
+		}
+		if (!key) { [pool release]; return; }
+		NSString *path = ((Song *)[songs objectAtIndex:[key intValue]])->_path;
+		UIImage *raw = SmallCover(path, 74), *made = nil;
+		if (raw) {                              /* 44 x 40 points = 66 x 66 pixels, square on the glass; drawn here, not while the list moves */
+			CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+			CGContextRef c = CGBitmapContextCreate(NULL, 66, 66, 8, 66 * 4, space, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+			CGColorSpaceRelease(space);
+			if (c) {
+				CGContextDrawImage(c, CGRectMake(0, 0, 66, 66), raw.CGImage);
+				CGImageRef p = CGBitmapContextCreateImage(c);
+				CGContextRelease(c);
+				made = [[UIImage alloc] initWithCGImage:p];
+				CGImageRelease(p);
+			}
+		}
+		[pool release];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			UIImage *put = made ? made : Look(@"CoverFlowPlaceHolder44");
+			@synchronized(asked) { if (making == key) making = nil; }
+			if (put) { [listCovers setObject:put forKey:key]; [[NSNotificationCenter defaultCenter] postNotificationName:SmallCame object:key]; }
+			[made release];
+			[key release];
+		});
+	});
 }
 
 /* ---- a row ---- */
@@ -2391,6 +2759,19 @@ static UITableViewCell *ShuffleRow(UITableView *t) {
 	return cell;
 }
 
+static UIImage *Fitted(UIImage *i, int side) {
+	float by = side / MAX(i.size.width, i.size.height);
+	CGRect r = CGRectMake(0, 0, MAX(1.f, roundf(i.size.width * by)), MAX(1.f, roundf(i.size.height * by)));
+	CGContextRef c = Paper((size_t)r.size.width, (size_t)r.size.height);
+	if (!c) return i;
+	CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+	CGContextDrawImage(c, r, i.CGImage);
+	CGImageRef made = CGBitmapContextCreateImage(c);
+	CGContextRelease(c);
+	i = [UIImage imageWithCGImage:made];
+	CGImageRelease(made);
+	return i;
+}
 /* The head of an album, 320 x 116: cover, artist, album, songs and minutes, a Shuffle button for this album. */
 @interface AlbumHead : UIView {
 	NSArray *_tracks;
@@ -2423,6 +2804,7 @@ static UITableViewCell *ShuffleRow(UITableView *t) {
 		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 		UIImage *i = nil;
 		for (NSString *p in paths) if ((i = SmallCover(p, 148))) break;
+		if (MAX(i.size.width, i.size.height) > 148) i = Fitted(i, 148);
 		[i retain];
 		[pool release];
 		dispatch_async(dispatch_get_main_queue(), ^{ if (i) hold.image = i; [i release]; [hold release]; });
@@ -2770,12 +3152,26 @@ static UIViewController *MakeTabs(void) {
 }
 @end
 @implementation MusicDelegate
+/* music://leo-song/<file name>, from the search page of the phone: that song begins and Now Playing opens. A name that is not there: only the app. */
+- (void)startAsked {
+	NSString *name = [songAsked autorelease];
+	songAsked = nil;
+	for (int i = 0; name && i < (int)[songs count]; i++) {
+		if (![[PathOf(i) lastPathComponent] isEqualToString:name]) continue;
+		UINavigationController *nav = (UINavigationController *)((UITabBarController *)_window.rootViewController).selectedViewController;
+		id page = [nav isKindOfClass:[UINavigationController class]] ? nav.topViewController : nil;
+		if ([page isKindOfClass:[Page class]]) [page play:Everything() at:i];
+		else [engine play:Everything() at:i];
+		return;
+	}
+}
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
 	(void)options;
 	application.statusBarStyle = UIStatusBarStyleBlackOpaque;
 	engine = [[Engine alloc] init];
 	[[NSNotificationCenter defaultCenter] addObserver:engine selector:@selector(held) name:PlayerChanged object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:engine selector:@selector(tell) name:PlayerChanged object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:engine selector:@selector(lowMemory) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:engine selector:@selector(remember) name:PlayerChanged object:nil];
 	[[NSNotificationCenter defaultCenter] addObserver:engine selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
 	/* As Apple's Music says it to mediaserverd: without it no app may begin a song in the background unless it was the last one to play. */
@@ -2785,6 +3181,8 @@ static UIViewController *MakeTabs(void) {
 	if (refused) NSLog(@"HD2Music is not the iPod app: %@", refused);
 	[application beginReceivingRemoteControlEvents];
 	songs = [[NSArray alloc] init];
+	(void)Beside();
+	(void)Late();
 	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ [self read]; });
 	shuffled = [[NSUserDefaults standardUserDefaults] boolForKey:@"HD2Shuffle"];
 	again = [[NSUserDefaults standardUserDefaults] integerForKey:@"HD2Repeat"] % 3;
@@ -2839,6 +3237,7 @@ static UIViewController *MakeTabs(void) {
 		songSections = sorted;
 		reading = NO;
 		[[NSNotificationCenter defaultCenter] postNotificationName:SongsCame object:nil];
+		if (songAsked) { wanted = NO; [self startAsked]; }
 		if (wanted) { wanted = NO; [engine begin]; }
 	});
 	if (fresh || [index count] != [old count]) {            /* only a list of names, nothing of the songs is touched */
@@ -2851,6 +3250,12 @@ static UIViewController *MakeTabs(void) {
 - (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)from annotation:(id)note {
 	(void)application; (void)from; (void)note;
 	NSLog(@"HD2Music opens %@", url);
+	if ([[url scheme] isEqualToString:@"music"] && [[url host] caseInsensitiveCompare:@"leo-song"] == NSOrderedSame) {
+		[songAsked release];
+		songAsked = [[[url path] lastPathComponent] copy];
+		if (!reading) [self startAsked];
+		return YES;
+	}
 	if (PlayNow(url) && (reading || [songs count])) {
 		/* Between SpringBoard's own hold on a starting app and mediaremoted's there is a gap: the app counts as suspended for a
 		   moment and mediaserverd stops the song that has just begun. Our own hold goes over it. */
@@ -2861,7 +3266,7 @@ static UIViewController *MakeTabs(void) {
 	return YES;
 }
 - (void)applicationDidEnterBackground:(UIApplication *)application { (void)application; [engine remember]; }
-- (void)applicationWillTerminate:(UIApplication *)application { (void)application; [engine remember]; }
+- (void)applicationWillTerminate:(UIApplication *)application { (void)application; [engine remember]; [[NSUserDefaults standardUserDefaults] synchronize]; [engine askLong:NO]; }
 - (UIWindow *)window { return _window; }
 - (void)setWindow:(UIWindow *)window { (void)window; }
 @end

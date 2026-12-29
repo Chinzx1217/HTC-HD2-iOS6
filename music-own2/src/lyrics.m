@@ -9,6 +9,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef MEASURE
+static double _began;
+#endif
 enum { FILE_MAX = 1 << 20, EARLY = 250 };
 static const double MOVE = 0.35, BACK = 4;
 static const CGFloat SIDE = 16, GAP = 9, DIM = 0.4f, SMALL = 0.94f, EDGE = 28;
@@ -61,38 +64,92 @@ static NSString *in_tag(NSString *song)
 	return text;
 }
 
-/* The words of the last four songs, so that one song change reads its files once and the next song can be read before it begins.
- * tag 0 = from a .lrc file, 1 = from the tag. The lock is never held while a file is read. */
-static pthread_mutex_t kept_lock = PTHREAD_MUTEX_INITIALIZER;
-static NSMutableArray *kept;                                    /* key, words or NSNull, key, words ... the oldest first */
+/* ---- the words of a song, read and measured once ---- */
 
-static NSString *words_from(NSString *song, int tag)
+/* The places of all lines for one width. Never changed after it is made. */
+@interface HD2Places : NSObject { @public CGFloat _wide; HD2LyricSizes _sizes; CGFloat *_top; }
+@end
+@implementation HD2Places
+- (void)dealloc { free(_top); [super dealloc]; }
+@end
+
+/* The lines never change after they are made; the places come later, one for each of the two views. */
+@interface HD2Words : NSObject { @public NSString *_path; hd2_lyr_line *_lines; int _count; BOOL _timed; HD2Places *_places[2]; }
+@end
+enum { WORDS_KEPT = 8, WIDE_UPRIGHT = 288, WIDE_LARGE = 348 };         /* the two views of the player without their margins */
+static pthread_mutex_t kept_lock = PTHREAD_MUTEX_INITIALIZER;
+static NSMutableArray *kept;                                    /* HD2Words, the one used last at the end */
+
+@implementation HD2Words
+- (void)dealloc
 {
-	if (!song) return nil;
-	NSString *key = [NSString stringWithFormat:@"%d%@", tag, song];
-	id text = nil;
-	pthread_mutex_lock(&kept_lock);
-	for (NSUInteger i = 0; i < [kept count]; i += 2)
-		if ([[kept objectAtIndex:i] isEqualToString:key]) text = [[[kept objectAtIndex:i + 1] retain] autorelease];
-	pthread_mutex_unlock(&kept_lock);
-	if (!text) {
-		text = tag ? in_tag(song) : beside(song);
-		if (!text) text = [NSNull null];
-		pthread_mutex_lock(&kept_lock);
-		if (!kept) kept = [[NSMutableArray alloc] init];
-		[kept addObject:key];
-		[kept addObject:text];
-		if ([kept count] > 16) [kept removeObjectsInRange:NSMakeRange(0, 2)];
-		pthread_mutex_unlock(&kept_lock);
-	}
-	return text == [NSNull null] ? nil : text;
+	hd2_lyr_free(_lines, _count);
+	[_places[0] release]; [_places[1] release]; [_path release];
+	[super dealloc];
 }
 
-static __attribute__((unused)) void words_forget(void)
+/* what is there already, or nil; any thread, never waits for a file */
++ (HD2Words *)known:(NSString *)path
 {
+	HD2Words *w = nil;
 	pthread_mutex_lock(&kept_lock);
-	[kept removeAllObjects];
+	for (HD2Words *k in kept) if ([k->_path isEqualToString:path]) { w = [[k retain] autorelease]; break; }
+	if (w) { [kept removeObjectIdenticalTo:w]; [kept addObject:w]; }
 	pthread_mutex_unlock(&kept_lock);
+	return w;
+}
+
+/* any thread; reads the files if the song is not known. The lock is never held while a file is read. */
++ (HD2Words *)of:(NSString *)path
+{
+	HD2Words *w = [self known:path];
+	if (w || !path) return w;
+	w = [[[HD2Words alloc] init] autorelease];
+	w->_path = [path copy];
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	NSString *text = beside(path);
+	if (![text length]) text = in_tag(path);
+	const char *u = [text UTF8String];
+	if (u) {
+		w->_count = hd2_lyr_parse(u, strlen(u), &w->_lines);
+		w->_timed = w->_count > 0;
+		if (!w->_timed) {                                       /* plain words: one line each, an empty line stays a gap */
+			char *plain = hd2_lyr_plain(u, strlen(u)), *p = plain;
+			int n = p && *p ? 1 : 0;
+			for (char *q = p; q && *q; ++q) n += *q == '\n';
+			if (n && (w->_lines = calloc((size_t)n, sizeof *w->_lines)))
+				for (char *next; w->_count < n && (next = strsep(&p, "\n")); ++w->_count) w->_lines[w->_count].text = strdup(next);
+			free(plain);
+		}
+	}
+	[pool release];
+	pthread_mutex_lock(&kept_lock);
+	HD2Words *twin = nil;                                           /* another thread was quicker */
+	for (HD2Words *k in kept) if ([k->_path isEqualToString:path]) { twin = [[k retain] autorelease]; break; }
+	if (!twin) {
+		if (!kept) kept = [[NSMutableArray alloc] init];
+		[kept addObject:w];
+		if ([kept count] > WORDS_KEPT) [kept removeObjectAtIndex:0];
+	}
+	pthread_mutex_unlock(&kept_lock);
+	return twin ? twin : w;
+}
+
+- (HD2Places *)placesIfKnown:(BOOL)large wide:(CGFloat)wide
+{
+	HD2Places *p;
+	@synchronized(self) { p = [[_places[large] retain] autorelease]; }
+	return p && fabsf(p->_wide - wide) < 0.5f ? p : nil;
+}
+@end
+
+/* one after the other, so that a song asked for twice is read and measured once */
+static dispatch_queue_t words_line(void)
+{
+	static dispatch_queue_t line;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ line = dispatch_queue_create("org.htcleo.words", NULL); });
+	return line;
 }
 
 /* a strip that goes from black into nothing: the words do not end at a hard edge */
@@ -159,6 +216,48 @@ static NSAttributedString *together(NSString *text, HD2LyricSizes sizes)
 	return s;
 }
 
+/* beside the main thread */
+static HD2Places *places_for(HD2Words *w, BOOL view, CGFloat wide)
+{
+	HD2Places *p = [w placesIfKnown:view wide:wide];
+	if (p) return p;
+	const int count = w->_count;
+	const BOOL timed = w->_timed, large = view && timed;
+	const CGFloat gap = timed ? GAP : 2;
+	p = [[[HD2Places alloc] init] autorelease];
+	if (!(p->_top = calloc((size_t)count + 1, sizeof *p->_top))) return nil;
+	p->_wide = wide;
+	NSAutoreleasePool *outer = [[NSAutoreleasePool alloc] init];
+	NSMutableArray *texts = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
+	for (int i = 0; i < count; ++i) {
+		NSString *t = [NSString stringWithUTF8String:w->_lines[i].text];
+		[texts addObject:[t length] ? t : @" "];
+	}
+	p->_sizes = large ? sizes_for(texts, wide) : plain_sizes;
+	UIFont *font = [UIFont boldSystemFontOfSize:large ? p->_sizes.at[0][0] : view ? WIDE_START[0][0] : 19];
+	CGFloat y = 0;
+	for (int i = 0; i < count; ++i) {
+		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+		p->_top[i] = y;
+		NSString *t = [texts objectAtIndex:(NSUInteger)i];
+		NSAttributedString *a = timed ? together(t, p->_sizes) : nil;
+		CGFloat high = a ? [a boundingRectWithSize:CGSizeMake(wide, 1000) options:NSStringDrawingUsesLineFragmentOrigin context:nil].size.height
+			: [t sizeWithFont:font constrainedToSize:CGSizeMake(wide, 1000) lineBreakMode:NSLineBreakByWordWrapping].height;
+		y += ceilf(high) + 2 * gap;
+		[pool release];
+	}
+	p->_top[count] = y;
+	[outer release];
+	@synchronized(w) {
+		[w->_places[view] release];
+		w->_places[view] = [p retain];
+	}
+	return p;
+}
+
+/* The view whose words are read while its song plays: the screen stays on for it. Main thread. */
+static HD2LyricsView *reader;
+
 static NSString *no_lyrics(void)
 {
 	NSArray *all = [NSLocale preferredLanguages];
@@ -201,31 +300,81 @@ static NSString *no_lyrics(void)
 	_none.text = no_lyrics();
 	[self addSubview:_none];
 	NSNotificationCenter *c = [NSNotificationCenter defaultCenter];
-	[c addObserver:self selector:@selector(wake) name:UIApplicationDidBecomeActiveNotification object:nil];
-	[c addObserver:self selector:@selector(rest) name:UIApplicationWillResignActiveNotification object:nil];
+	[c addObserver:self selector:@selector(active) name:UIApplicationDidBecomeActiveNotification object:nil];
+	[c addObserver:self selector:@selector(resign) name:UIApplicationWillResignActiveNotification object:nil];
 	return self;
 }
 
 - (void)forget
 {
 	[self rest];
-	for (UILabel *l in [_shown allValues]) [l removeFromSuperview];
-	[_shown removeAllObjects];
-	[_spare removeAllObjects];
-	hd2_lyr_free(_lines, _count);
-	free(_top);
+	[self clear];
 	_lines = NULL;
-	_top = NULL;
 	_count = 0;
-	_now = _from = _to = -1;
+	[_words release];
+	_words = nil;
+	_now = -1;
 	++_job;
 	_timed = _byHand = NO;
+	[self keep];
+}
+
+/* no line is seen, their labels wait for the next ones */
+- (void)clear
+{
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fill) object:nil];
+	for (UILabel *l in [_shown allValues]) {
+		[l.layer removeAllAnimations];
+		[l removeFromSuperview];
+		[_spare addObject:l];
+	}
+	[_shown removeAllObjects];
+	[_places release];
+	_places = nil;
+	_top = NULL;
+	_from = _to = -1;
+	_more = NO;
+}
+
+/* The screen does not switch itself off while words are on it and their song plays: only then. Pause, the end, another page, a call, the
+ * lock key or the app going away give the normal time back; so does silence from the player (setTime: comes at least once a second). */
+- (void)keep
+{
+	UIApplication *app = [UIApplication sharedApplication];
+	BOOL want = self.window && _count && _playing && !_off && app.applicationState == UIApplicationStateActive;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(silent) object:nil];
+	if (want) {
+		[self performSelector:@selector(silent) withObject:nil afterDelay:6 inModes:[NSArray arrayWithObject:NSRunLoopCommonModes]];
+		reader = self;
+	} else if (reader == self) reader = nil;
+	else return;
+	if (app.idleTimerDisabled != (reader != nil)) {
+		app.idleTimerDisabled = reader != nil;
+		NSLog(@"HD2Lyrics: the screen %@", reader ? @"stays on" : @"may switch itself off again");
+	}
+}
+
+- (void)silent { _playing = NO; [self keep]; }
+
+- (void)resign
+{
+	[self rest];
+	_off = YES;
+	[self keep];
+}
+
+- (void)active
+{
+	_off = NO;
+	[self wake];
+	[self keep];
 }
 
 - (void)dealloc
 {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	_scroll.delegate = nil;
+	_playing = NO;
 	[self forget];
 	[_song release]; [_ground release]; [_cover release]; [_edge[0] release]; [_edge[1] release]; [_none release];
 	[_scroll release]; [_font release]; [_shown release]; [_spare release];
@@ -242,39 +391,78 @@ static NSString *no_lyrics(void)
 	self.backgroundColor = [UIColor clearColor];
 }
 
-+ (BOOL)knows:(NSString *)path { return path && ([words_from(path, 0) length] || [words_from(path, 1) length]); }
++ (BOOL)knows:(NSString *)path { return path && [HD2Words of:path]->_count > 0; }
+
++ (void)prepare:(NSString *)path
+{
+	if (!path) return;
+	dispatch_async(words_line(), ^{
+		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+		HD2Words *w = [HD2Words of:path];
+		if (w->_count) {
+			(void)places_for(w, NO, WIDE_UPRIGHT);
+			(void)places_for(w, YES, WIDE_LARGE);
+		}
+		[pool release];
+	});
+}
+
++ (void)keepOnly:(NSString *)path and:(NSString *)other
+{
+	pthread_mutex_lock(&kept_lock);
+	for (int i = (int)[kept count] - 1; i >= 0; --i) {
+		NSString *p = ((HD2Words *)[kept objectAtIndex:(NSUInteger)i])->_path;
+		if (![p isEqualToString:path] && ![p isEqualToString:other]) [kept removeObjectAtIndex:(NSUInteger)i];
+	}
+	pthread_mutex_unlock(&kept_lock);
+}
 
 - (BOOL)hasLyrics { return _count > 0; }
 
 - (void)setSong:(NSString *)path
 {
 	if (path && [path isEqualToString:_song]) return;
+#ifdef MEASURE
+	_began = CACurrentMediaTime();
+#endif
 	[self forget];
 	[_song release];
 	_song = [path copy];
 	_at = 0;
 	_playing = NO;
-	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-	NSString *text = path ? words_from(path, 0) : nil;
-	if (path && ![text length]) text = words_from(path, 1);
-	const char *u = [text UTF8String];
-	if (u) {
-		_count = hd2_lyr_parse(u, strlen(u), &_lines);
-		_timed = _count > 0;
-		if (!_timed) {                                          /* plain words: one line each, an empty line stays a gap */
-			char *plain = hd2_lyr_plain(u, strlen(u)), *p = plain;
-			int n = p && *p ? 1 : 0;
-			for (char *q = p; q && *q; ++q) n += *q == '\n';
-			if (n && (_lines = calloc((size_t)n, sizeof *_lines)))
-				for (char *next; _count < n && (next = strsep(&p, "\n")); ++_count) _lines[_count].text = strdup(next);
-			free(plain);
-		}
-	}
-	[pool release];
+	HD2Words *w = path ? [HD2Words known:path] : nil;
+	if (w || !path) { [self take:w]; return; }
+	_none.hidden = _scroll.hidden = _edge[0].hidden = _edge[1].hidden = YES;       /* not known yet: nothing is said before it is */
+	const int job = _job;
+	__block HD2LyricsView *me = [self retain];                      /* held and let go on the main thread only */
+	NSString *of = _song;
+	dispatch_async(words_line(), ^{
+		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+		HD2Words *came = [[HD2Words of:of] retain];
+		[pool release];
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (job == me->_job) [me take:came];
+			[came release];
+			[me release];
+		});
+	});
+}
+
+- (void)take:(HD2Words *)w
+{
+	[_words release];
+	_words = [w retain];
+	_lines = w ? w->_lines : NULL;
+	_count = w ? w->_count : 0;
+	_timed = w && w->_timed;
 	_none.hidden = _count > 0;
 	_scroll.hidden = _edge[0].hidden = _edge[1].hidden = !_count;
 	_size = CGSizeZero;
 	[self setNeedsLayout];
+	[self keep];
+#ifdef MEASURE
+	NSLog(@"HD2Measure words: %d lines taken, %d ms after the song came", _count, (int)((CACurrentMediaTime() - _began) * 1000));
+#endif
 }
 
 - (void)setCover:(UIImage *)image
@@ -282,93 +470,87 @@ static NSString *no_lyrics(void)
 	if (image == _cover) return;
 	[_cover release];
 	_cover = [image retain];
-	_ground.image = nil;
-	_size = CGSizeZero;
+	_grounded = NO;
 	[self setNeedsLayout];
 }
 
 /* ---- places ---- */
 
+/* one opaque picture, half the points are enough behind words */
+- (void)ground:(CGSize)s
+{
+	_grounded = YES;
+	CGSize c = _cover.size;
+	if (c.width < 1 || c.height < 1) { _ground.image = nil; return; }
+	c.height *= 0.9f;                                               /* a point of this screen is 1.5 x 1.667 pixels */
+	CGFloat by = MIN(s.width / c.width, s.height / c.height);
+	CGRect r = CGRectMake((s.width - c.width * by) / 2, (s.height - c.height * by) / 2, c.width * by, c.height * by);
+	UIGraphicsBeginImageContextWithOptions(s, YES, 0.5f);
+	[[UIColor blackColor] set];
+	UIRectFill(self.bounds);
+	[_cover drawInRect:r blendMode:kCGBlendModeNormal alpha:0.3f];
+	_ground.image = UIGraphicsGetImageFromCurrentImageContext();
+	UIGraphicsEndImageContext();
+}
+
 - (void)layoutSubviews
 {
 	[super layoutSubviews];
 	CGSize s = self.bounds.size;
-	if (CGSizeEqualToSize(s, _size) || s.width < 80 || s.height < 60) return;
+	if (s.width < 80 || s.height < 60) return;
+	BOOL same = CGSizeEqualToSize(s, _size);
+	if (!same) _ground.frame = self.bounds;
+	if (!_grounded || !CGSizeEqualToSize(s, _groundSize)) { _groundSize = s; [self ground:s]; }
+	if (same) return;
 	_size = s;
 	_none.frame = CGRectMake(0, s.height / 2 - 20, s.width, 40);
 	_edge[0].frame = CGRectMake(0, 0, s.width, EDGE);
 	_edge[1].frame = CGRectMake(0, s.height - EDGE, s.width, EDGE);
-	_ground.frame = self.bounds;
-	CGSize c = _cover.size;
-	if (c.width >= 1 && c.height >= 1) {                            /* one opaque picture, half the points are enough behind words */
-		c.height *= 0.9f;                                       /* a point of this screen is 1.5 x 1.667 pixels */
-		CGFloat by = MIN(s.width / c.width, s.height / c.height);
-		CGRect r = CGRectMake((s.width - c.width * by) / 2, (s.height - c.height * by) / 2, c.width * by, c.height * by);
-		UIGraphicsBeginImageContextWithOptions(s, YES, 0.5f);
-		[[UIColor blackColor] set];
-		UIRectFill(self.bounds);
-		[_cover drawInRect:r blendMode:kCGBlendModeNormal alpha:0.3f];
-		_ground.image = UIGraphicsGetImageFromCurrentImageContext();
-		UIGraphicsEndImageContext();
-	}
 	if (!_count) return;
-	for (UILabel *l in [_shown allValues]) [l removeFromSuperview];
-	[_shown removeAllObjects];
-	_from = _to = -1;
-	free(_top);
-	_top = NULL;
+	[self clear];
+	const CGFloat wide = s.width - 2 * SIDE;
+	const BOOL large = _large;
+	HD2Places *p = [_words placesIfKnown:large wide:wide];
+	if (p) { [self stand:p]; return; }
 	/* The heights of all lines are measured beside the main thread. The view is held and let go on the main thread only. */
-	const int count = _count, job = ++_job;
-	const CGFloat gap = _timed ? GAP : 2, wide = s.width - 2 * SIDE;
-	const BOOL timed = _timed;
-	const BOOL large = _large && timed;
-	UIFont *given = _font;
-	NSMutableArray *texts = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
-	for (int i = 0; i < count; ++i) {
-		NSString *t = [NSString stringWithUTF8String:_lines[i].text];
-		[texts addObject:[t length] ? t : @" "];
-	}
+	const int job = ++_job;
+	HD2Words *w = _words;
 	__block HD2LyricsView *me = [self retain];
-	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-		CGFloat *top = calloc((size_t)count + 1, sizeof *top), y = 0;
-		NSAutoreleasePool *outer = [[NSAutoreleasePool alloc] init];
-		HD2LyricSizes sizes = large ? sizes_for(texts, wide) : plain_sizes;
-		UIFont *font = large ? [UIFont boldSystemFontOfSize:sizes.at[0][0]] : given;
-		for (int i = 0; top && i < count; ++i) {
-			NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-			top[i] = y;
-			NSString *t = [texts objectAtIndex:(NSUInteger)i];
-			NSAttributedString *a = timed ? together(t, sizes) : nil;
-			CGFloat high = a ? [a boundingRectWithSize:CGSizeMake(wide, 1000) options:NSStringDrawingUsesLineFragmentOrigin context:nil].size.height
-				: [t sizeWithFont:font constrainedToSize:CGSizeMake(wide, 1000) lineBreakMode:NSLineBreakByWordWrapping].height;
-			y += ceilf(high) + 2 * gap;
-			[pool release];
-		}
-		if (top) top[count] = y;
-		[outer release];
+	dispatch_async(words_line(), ^{
+		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+		HD2Places *made = [places_for(w, large, wide) retain];
+		[pool release];
 		dispatch_async(dispatch_get_main_queue(), ^{
-			[me measured:top job:job sizes:sizes];
+			if (made && job == me->_job) [me stand:made];   /* not another song or another size since then */
+			[made release];
 			[me release];
 		});
 	});
 }
 
-- (void)measured:(CGFloat *)top job:(int)job sizes:(HD2LyricSizes)sizes
+- (void)stand:(HD2Places *)p
 {
-	if (!top || job != _job) { free(top); return; }                 /* another song or another size since then */
+	[_places release];
+	_places = [p retain];
+	_top = p->_top;
+	_sizes = p->_sizes;
 	if (_large && _timed) {
 		[_font release];
-		_font = [[UIFont boldSystemFontOfSize:sizes.at[0][0]] retain];
+		_font = [[UIFont boldSystemFontOfSize:_sizes.at[0][0]] retain];
 	}
-	_sizes = sizes;
 	CGSize s = _size;
-	CGFloat y = top[_count];
-	_top = top;
 	_scroll.frame = self.bounds;
 	_scroll.contentInset = _timed ? UIEdgeInsetsMake(s.height * 0.4f, 0, s.height * 0.5f, 0) : UIEdgeInsetsMake(EDGE, 0, EDGE, 0);
-	_scroll.contentSize = CGSizeMake(s.width, y);
+	_scroll.contentSize = CGSizeMake(s.width, _top[_count]);
+#ifdef MEASURE
+	double filling = CACurrentMediaTime();
+#endif
+	[self look:NO];
 	[self follow:NO];
 	[self fill];
+#ifdef MEASURE
+	NSLog(@"HD2Measure words: seen %d ms after the song came, labels %d ms on the main thread, large %d", (int)((CACurrentMediaTime() - _began) * 1000), (int)((CACurrentMediaTime() - filling) * 1000), _large);
+#endif
 }
 
 - (int)rowAt:(CGFloat)y
@@ -390,13 +572,13 @@ static NSString *no_lyrics(void)
 
 - (UILabel *)labelOf:(int)row { return row < 0 ? nil : [_shown objectForKey:[NSNumber numberWithInt:row]]; }
 
-/* labels for what can be seen, and one screen more on both sides, so that a move finds its lines there */
+/* Labels for what can be seen at once, then for one screen more on both sides, a few at a time, so that a move finds its lines there. */
 - (void)fill
 {
 	CGFloat y = _scroll.contentOffset.y, h = _scroll.bounds.size.height;
 	if (!_top || h <= 0) return;
-	int from = [self rowAt:y - h], to = [self rowAt:y + 2 * h];
-	if (from == _from && to == _to) return;
+	int from = [self rowAt:y - h], to = [self rowAt:y + 2 * h], first = [self rowAt:y], last = [self rowAt:y + h], room = 3;
+	if (from == _from && to == _to && !_more) return;
 	_from = from;
 	_to = to;
 	for (NSNumber *k in [_shown allKeys])
@@ -409,8 +591,11 @@ static NSString *no_lyrics(void)
 	CGFloat gap = _timed ? GAP : 2;
 	BOOL moving = [UIView areAnimationsEnabled];
 	[UIView setAnimationsEnabled:NO];                               /* a line that comes in during a move does not fly */
-	for (int i = from; i <= to; ++i) {
+	_more = NO;
+	for (int k = first; k <= to + first - from; ++k) {              /* the seen ones, those below them, those above them */
+		int i = k <= to ? k : first - (k - to);
 		if ([self labelOf:i]) continue;
+		if ((i < first || i > last) && --room < 0) { _more = YES; break; }
 		UILabel *l = [[_spare lastObject] retain];
 		if (l) [_spare removeLastObject];
 		else {
@@ -442,6 +627,8 @@ static NSString *no_lyrics(void)
 		[l release];
 	}
 	[UIView setAnimationsEnabled:moving];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(fill) object:nil];
+	if (_more) [self performSelector:@selector(fill) withObject:nil afterDelay:0.03 inModes:[NSArray arrayWithObject:NSRunLoopCommonModes]];
 }
 
 /* the line being sung to the middle */
@@ -477,6 +664,7 @@ static NSString *no_lyrics(void)
 	_playing = playing;
 	_heard = CACurrentMediaTime();
 	[self look:YES];
+	[self keep];
 }
 
 - (void)didMoveToWindow
@@ -484,6 +672,7 @@ static NSString *no_lyrics(void)
 	[super didMoveToWindow];
 	if (self.window) [self wake];
 	else [self rest];
+	[self keep];
 }
 
 - (void)wake

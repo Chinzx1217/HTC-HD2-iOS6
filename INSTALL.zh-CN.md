@@ -2,8 +2,6 @@
 
 [English](INSTALL.md) | [回到主页](README.zh-CN.md) | [更新记录](CHANGELOG.zh-CN.md)
 
-> 下面写的 12 月 28 日安装包还没有发布。现在最新的安装包在[发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases)。
-
 ## 1. 需要准备
 
 - 能用 MAGLDR 的 HTC HD2
@@ -28,7 +26,7 @@
 
 ## 3. 安装
 
-1. 下载 `HD2-iOS6-update-20261228.zip`，解压。
+1. 下载 `HD2-iOS6-update-20261229.zip`，解压。
 2. 在解压出来的文件夹里打开命令行，先检查。这一步不会写入：
    ```
    python install.py G: --check

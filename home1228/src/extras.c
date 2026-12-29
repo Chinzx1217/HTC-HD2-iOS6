@@ -543,13 +543,14 @@ static void post(id self, SEL name, const char *data, int actions)
 {
     static union { char b[BAR_BYTES]; int word[BAR_BYTES / 4]; } own;
     struct bar_new n;
+    int charge = extras_charge();       /* always ours: Apple's own figure goes through UIKit's display curve, up to 6 more than the battery has */
 
     clock_shown = data[SHOW_TIME] != 0;
     runs = has_receiver() && receiver();
     place = runs && !data[SHOW_PLACE];
     if (seconds || bar || fresh || place || place_until > 0)
         run_beat();
-    if (seconds || bar || fresh || place) {
+    if (seconds || bar || fresh || place || charge >= 0) {
         memcpy(own.b, data, sizeof own.b);
         if (place) {
             own.b[SHOW_PLACE] = 1;
@@ -557,7 +558,7 @@ static void post(id self, SEL name, const char *data, int actions)
         }
         if (seconds && clock_shown)
             put_seconds(own.b + AT_TIME);
-        if ((charge_shown = extras_charge()) >= 0) {
+        if ((charge_shown = charge) >= 0) {
             size_t end = strnlen(own.b + AT_PERCENT, 150);
 
             *(int *)(void *)(own.b + AT_CHARGE) = charge_shown;
@@ -1142,7 +1143,7 @@ static void hook(void)
 {
     static int bar_done, dock_done, pages_done;
 
-    if ((seconds || bar || fresh || (bar_on && has_receiver())) && !bar_done++)
+    if (bar_on && !bar_done++)          /* always, for the battery percent */
         HOOK(POST, post);
     if (fresh)
         bar_new_start();
@@ -1355,7 +1356,7 @@ static void launched(CFNotificationCenterRef c, void *o, CFStringRef n, const vo
     if (held)
         once(3, 0, tell);
     if (!held) {
-        if (seconds || bar || fresh || (bar_on && has_receiver()))
+        if (bar_on)
             TO(REPOST, SHARED(MANAGER));
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), &beat, changed, CFSTR(EXTRAS_CHANGED), 0,
             CFNotificationSuspensionBehaviorDeliverImmediately);

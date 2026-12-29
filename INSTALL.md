@@ -2,8 +2,6 @@
 
 [中文](INSTALL.zh-CN.md) | [Back to the main page](README.md) | [Changelog](CHANGELOG.md)
 
-> The package of 28 December named below is not online yet. The newest one is on the [release page](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases).
-
 ## 1. What you need
 
 - an HTC HD2 with MAGLDR
@@ -28,7 +26,7 @@ We do not provide RUN55, and there is no guide for making it from nothing.
 
 ## 3. Install
 
-1. Download `HD2-iOS6-update-20261228.zip` and unpack it.
+1. Download `HD2-iOS6-update-20261229.zip` and unpack it.
 2. Open a command line in the unpacked folder and check first. This writes nothing:
    ```
    python install.py G: --check

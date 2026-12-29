@@ -52,7 +52,7 @@ typedef struct { float m[16]; } Turn;                   /* CATransform3D */
 #define K(n) ((id)objc_getClass(n))
 
 enum { MEDIA, INFO, PLAYING, PLAY, SKIP, MUTED, PHONE, ACTIVE, HELD, DIALLED, RINGING, CALL_TIME, APPS, APP_OF, MESSAGES, PID, NAME_OF,
-       UI, ON_AC, CHARGE, CHARGING, SHOWCASE, AWAY, LOCKED, DARK, AGENT, FULL_PAGE, FRONT, TURNED, OPEN, NOW_APP, HOOKS,
+       UI, ON_AC, CHARGE, CHARGING, SHOWCASE, AWAY, LOCKED, DARK, AGENT, FULL_PAGE, FRONT, TURNED, OPEN, NOW_APP, BARLESS, BAR_WAY, HOOKS,
        REVEAL = HOOKS, DISMISS, PAGE_ON, PAGE_OFF, COUNT };
 static struct { char kind; const char *cls, *sel, *types; SEL name; Class owner; Method method; IMP apple; } need[COUNT] = {
     { '+', "SBMediaController", "sharedInstance", "@8@0:4", 0, 0, 0, 0 },
@@ -86,6 +86,8 @@ static struct { char kind; const char *cls, *sel, *types; SEL name; Class owner;
     { '-', "SpringBoard", "activeInterfaceOrientation", "i8@0:4", 0, 0, 0, 0 },
     { '-', "SpringBoard", "launchApplicationWithIdentifier:suspended:", "c16@0:4@8c12", 0, 0, 0, 0 },
     { '-', "SBMediaController", "nowPlayingApplication", "@8@0:4", 0, 0, 0, 0 },
+    { '-', "SBApplication", "statusBarHidden", "c8@0:4", 0, 0, 0, 0 },
+    { '-', "SBApplication", "statusBarOrientation", "i8@0:4", 0, 0, 0, 0 },
     /* replaced when it is switched on, only to look again */
     { '-', "SBUIController", "_activateSwitcher:fromSystemGesture:", "c20@0:4d8c16", 0, 0, 0, 0 },
     { '-', "SBUIController", "_dismissShowcase:unhost:completionBlock:", "v24@0:4d8c16@?20", 0, 0, 0, 0 },
@@ -134,7 +136,7 @@ static double note_end, timer_end, call_since;
 static int calling, on_cable, muted;                    /* calling: 1 = with a time, 2 = without */
 static double cable_since;
 static uint64_t bar_state;
-static int bar_token = -1, on_token = -1;
+static int bar_token = -1, on_token = -1, keys_token = -1;
 
 /* ---- pictures ---- */
 static void make_space(void *to) { *(CGColorSpaceRef *)to = CGColorSpaceCreateDeviceRGB(); }
@@ -448,7 +450,7 @@ static void order(int number, CFStringRef title, CFStringRef artist, CFTypeRef d
     Job *j = calloc(1, sizeof *j);
 
     if (!queue && (queue = dispatch_queue_create("org.htcleo.island", 0)))
-        dispatch_set_target_queue(queue, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0));
+        dispatch_set_target_queue(queue, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0));
     if (!j || !queue || (number && !title)) {
         free(j);
         drop(title);
@@ -468,6 +470,7 @@ static void order(int number, CFStringRef title, CFStringRef artist, CFTypeRef d
 /* ---- layers ---- */
 static id window, root, body, shape, group[GROUPS], glyph, notice_layer, cover_layer, dot_layer, words_layer, line_back, line_done, keys[3];
 static id bar_layer[2][5];                              /* small, large */
+static CGImageRef plain;                                /* a note, until the cover of the song is made */
 static CGImageRef key_image[4], glyph_image[2], digit[COLOURS][2][12];  /* 0-9 : -, large and with hours */
 enum { MAX_DIGITS = 8, DIGIT_W = 15, DIGIT_H = 20 };   /* 10 columns, 12 rows; the digits stand on the 3rd row from below */
 /* base: the row the digits stand on, from above; size and tight: their height in rows */
@@ -537,9 +540,12 @@ static void run(id l, CFStringRef path, const float *v, const float *at, int n, 
         CFRelease(list);
     }
     SEND(void, double)(a, S("setDuration:"), took);
+    if (took > 5)
+        SEND(void, double)(a, S("setFrameInterval:"), 0.2);      /* the line of the song: about one pixel in a second */
     if (back_) {
         SEND(void, float)(a, S("setRepeatCount:"), 1e9f);
         SEND(void, BOOL)(a, S("setAutoreverses:"), 1);
+        SEND(void, double)(a, S("setFrameInterval:"), 0.05);     /* 20 pictures a second: each one makes the render server compose the screen again */
     }
     SEND(void, id, CFStringRef)(l, S("addAnimation:forKey:"), a, path);
 }
@@ -696,6 +702,7 @@ static int build(void)
     paint(line_done, 1, 1, 1, 1);
     SEND(void, float)(line_back, S("setCornerRadius:"), 3);
     SEND(void, float)(line_done, S("setCornerRadius:"), 3);
+    plain = art(0, SMALL_ART, 7);
     for (i = 0; i < 4; i++)
         key_image[i] = key_picture(i);
     for (i = 0; i < 3; i++) {
@@ -781,7 +788,7 @@ static void song_pictures(void)
     int k, i;
 
     put(cover_layer, cover);
-    put(dot_layer, dot);
+    put(dot_layer, dot ? dot : plain);
     put(words_layer, words);
     for (k = 0; k < 2; k++)
         for (i = 0; i < 5; i++) {
@@ -898,17 +905,90 @@ static void go(enum state to)
 }
 
 /* ---- may it be seen? ---- */
+/* An app says how its bar is when it has become active, seconds after its start on this phone. Until then SpringBoard's own word counts: what the app said
+ * the last time, or its Info.plist. An app that says nothing within 8 s has no library of ours: Apple's clock stands in this place, no island over it */
+static CFMutableDictionaryRef speaks;                   /* identifier: true, or false = silent */
+static CFStringRef guessed;                             /* the app in front that is waited for */
+static double guess_end;
+
+static void no_guess(void)
+{
+    if (guessed)
+        CFRelease(guessed);
+    guessed = 0;
+    guess_end = 0;
+}
+
+static int guess(id front)
+{
+    CFStringRef name = (CFStringRef)GET(NAME_OF, front);
+    double now = CFAbsoluteTimeGetCurrent();
+    CFTypeRef known;
+
+    if (!name)
+        return 0;
+    if (!speaks) {
+        speaks = CFDictionaryCreateMutable(0, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFDictionarySetValue(speaks, CFSTR("com.apple.mobileslideshow"), kCFBooleanFalse);
+        CFDictionarySetValue(speaks, CFSTR("com.apple.camera"), kCFBooleanFalse);
+    }
+    known = CFDictionaryGetValue(speaks, name);
+    if (known == kCFBooleanFalse) {
+        no_guess();
+        return 0;
+    }
+    if (known)
+        no_guess();
+    else if (!guessed || !CFEqual(guessed, name)) {
+        no_guess();
+        guessed = CFStringCreateCopy(0, name);
+        guess_end = now + 8;
+    } else if (now >= guess_end) {
+        CFDictionarySetValue(speaks, name, kCFBooleanFalse);
+        no_guess();
+        return 0;
+    }
+    return !IS(BARLESS, front) && NUM(BAR_WAY, front) == 1;
+}
+
+static void has_said(id front)
+{
+    CFStringRef name = (CFStringRef)GET(NAME_OF, front);
+
+    no_guess();
+    if (name && speaks && CFDictionaryGetValue(speaks, name) != kCFBooleanTrue)
+        CFDictionarySetValue(speaks, name, kCFBooleanTrue);
+}
+
 static int may_show(void)
 {
     id app = board(), away = SHARED(AWAY), agent = SHARED(AGENT), ui = SHARED(UI), phone_ = SHARED(PHONE), front = app ? GET(FRONT, app) : 0;
 
     if (!app || !away || IS(LOCKED, away) || IS(DARK, away) || (agent && IS(FULL_PAGE, agent)) || (phone_ && IS(RINGING, phone_)) || (ui && IS(SHOWCASE, ui)))
         return 0;
-    if (!front)
+    if (!front) {
+        no_guess();
         return NUM(TURNED, app) == 1;
-    if (bar_state >> 8 == (uint64_t)(unsigned)NUM(PID, front))
+    }
+    if (bar_state >> 8 == (uint64_t)(unsigned)NUM(PID, front)) {
+        has_said(front);
         return !(bar_state & (BAR_HIDDEN | BAR_TURNED));
-    return 0;                       /* it has not said anything yet, or never will: then it has no library of ours and Apple's clock stands in this place */
+    }
+    return guess(front);
+}
+
+/* Is a keyboard on the screen? UIKit keeps this state for every app: 1 when its keyboard comes, 0 when it goes or the app is left. Nobody is told of a
+ * change, so it is asked once a second while the bars would move. An app that ended with its keyboard open leaves the 1 behind until the next
+ * keyboard goes: on the home screen only SpringBoard's own keyboard counts. */
+extern BOOL UIKeyboardAutomaticIsOnScreen(void);
+static int keys_shown(void)
+{
+    id app = board();
+    uint64_t is = 0;
+
+    if (!app || !GET(FRONT, app))
+        return UIKeyboardAutomaticIsOnScreen();
+    return keys_token >= 0 && !notify_get_state(keys_token, &is) && (is & 1);
 }
 
 /* ---- one look at everything, one timer for the next change ---- */
@@ -947,7 +1027,7 @@ static void think(void)
         return;
     if (timer_end && timer_end <= now)
         timer_end = 0;
-    music = song.number && dot && (song.playing || (song.stopped && now < song.stopped + PAUSED) || (large && state == LARGE));
+    music = song.number && (song.playing || (song.stopped && now < song.stopped + PAUSED) || (large && state == LARGE));
     shown = may_show();
     if (large && (!music || !shown || (!down && now >= large_end)))
         large = 0;
@@ -988,6 +1068,8 @@ static void think(void)
     }
     if (!window)
         return;
+    if (guess_end > now)
+        AFTER(guess_end - now + 0.02);
     begin();
     if (settle && now >= settle) {
         settle = 0;
@@ -997,7 +1079,11 @@ static void think(void)
             size_window(wide_of(state), form[state].h);
     } else if (settle)
         AFTER(settle - now + 0.01);
-    dance(song.playing && state == MUSIC ? 0 : song.playing && state == LARGE ? 1 : -1);
+    if (song.playing && (state == MUSIC || state == LARGE)) {       /* endless pictures: the keys need them more */
+        dance(keys_shown() ? -1 : state == LARGE);
+        AFTER(1);
+    } else
+        dance(-1);
     if (state == CALL) {
         put(glyph, glyph_image[0]);
         t[0] = 0;
@@ -1038,22 +1124,30 @@ static void think(void)
 }
 
 /* SpringBoard is in the middle of something: look now and when its movement is over */
+static CFRunLoopTimerRef looks;                         /* 0.15, 0.4 and 0.65 s after the last message, then it is gone */
+static int looks_left;
+static void no_looks(void)
+{
+    if (looks) {
+        CFRunLoopTimerInvalidate(looks);
+        CFRelease(looks);
+        looks = 0;
+    }
+}
 static void late(CFRunLoopTimerRef t, void *o)
 {
     (void)t, (void)o;
+    if (--looks_left <= 0)
+        no_looks();
     think();
 }
 static void soon(void)
 {
-    static CFRunLoopTimerRef t;
-
     think();
-    if (t) {
-        CFRunLoopTimerInvalidate(t);
-        CFRelease(t);
-    }
-    if ((t = CFRunLoopTimerCreate(0, CFAbsoluteTimeGetCurrent() + 0.6, 0, 0, 0, late, 0)))
-        CFRunLoopAddTimer(CFRunLoopGetMain(), t, kCFRunLoopCommonModes);
+    no_looks();
+    looks_left = 3;
+    if ((looks = CFRunLoopTimerCreate(0, CFAbsoluteTimeGetCurrent() + 0.15, 0.25, 0, 0, late, 0)))
+        CFRunLoopAddTimer(CFRunLoopGetMain(), looks, kCFRunLoopCommonModes);
 }
 
 /* ---- finger ---- */
@@ -1094,7 +1188,7 @@ static void held(CFRunLoopTimerRef t, void *o)
 {
     (void)t, (void)o;
     no_hold();
-    if (state != MUSIC)
+    if (state != MUSIC || !dot)                         /* its pictures are not made yet */
         return;
     large = grew = 1;
     large_end = CFAbsoluteTimeGetCurrent() + LIVES;
@@ -1243,6 +1337,12 @@ static void look_song(void)
         song.art = data ? CFRetain(data) : 0;
         drop(old);
         song.number = ++count;
+        if (state != MUSIC && state != LARGE) {         /* nobody sees the song before: nothing of it with this one */
+            swap_in(&cover, 0);
+            swap_in(&dot, 0);
+            swap_in(&words, 0);
+            tint[0] = tint[1] = tint[2] = 1;
+        }
         order(count, CFStringCreateCopy(0, t), a ? CFStringCreateCopy(0, a) : 0, data, 0, 0);        /* the old pictures stay until the new ones are there */
     }
     song.playing = IS(PLAYING, media);
@@ -1454,6 +1554,13 @@ static int chosen(CFStringRef key, int otherwise)
     return n == 1;
 }
 
+static void ready(void *unused)                         /* window, layers and signs are made in a quiet moment, hidden, not when the first thing happens */
+{
+    (void)unused;
+    if (on)
+        (void)build();
+}
+
 static void switched(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info)
 {
     static const IMP mine[] = { (IMP)reveal, (IMP)dismiss, (IMP)page_on, (IMP)page_off };
@@ -1477,6 +1584,7 @@ static void switched(CFNotificationCenterRef c, void *o, CFStringRef n, const vo
                 (void)method_setImplementation(need[i].method, mine[i - HOOKS]);
             }
         listen(1);
+        dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 3 * 1000000000LL), dispatch_get_main_queue(), 0, ready);
         on_cable = IS(ON_AC, SHARED(UI));
         muted = IS(MUTED, SHARED(MEDIA));
         (void)notify_get_state(bar_token, &bar_state);
@@ -1488,6 +1596,8 @@ static void switched(CFNotificationCenterRef c, void *o, CFStringRef n, const vo
     }
     listen(0);
     no_timer();
+    no_looks();
+    no_guess();
     no_hold();
     if (window) {
         dance(-1);
@@ -1503,6 +1613,7 @@ static void switched(CFNotificationCenterRef c, void *o, CFStringRef n, const vo
             swap_in(&key_image[i], 0);
         for (i = 0; i < 2; i++)
             swap_in(&glyph_image[i], 0);
+        swap_in(&plain, 0);
     }
     on = large = down = calling = 0;
     state = NONE;
@@ -1525,6 +1636,8 @@ static void launched(CFNotificationCenterRef c, void *o, CFStringRef n, const vo
         return;
     if (notify_register_check(ISLAND_ON, &on_token) || notify_register_check(ISLAND_BAR, &bar_token))
         return;
+    if (notify_register_check("com.apple.keyboard.isOnScreen", &keys_token))
+        keys_token = -1;                /* then the bars move as before */
     switched(c, o, n, obj, info);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), &on, switched, CFSTR(EXTRAS_CHANGED), 0,
         CFNotificationSuspensionBehaviorDeliverImmediately);

@@ -1,6 +1,7 @@
 /* Only in the measuring build (-DMEASURE), never on the phone: a line over the status bar.
  * now: pictures in the last second and its longest gap. all: longest gap since the start and how many gaps were over 50 and over 100 ms. */
 static __attribute__((unused)) int unpackCount, unpackLast, unpackMost;         /* ms, set by Unpacked() */
+static AVAudioPlayer *player;
 @interface Meter : NSObject { UIWindow *_window; UILabel *_text; double _last, _since; int _frames, _gap, _most, _over50, _over100; }
 @end
 @implementation Meter
@@ -34,6 +35,7 @@ static __attribute__((unused)) int unpackCount, unpackLast, unpackMost;         
 	_over100 += gap > 100;
 	if (now - _since < 1) return;
 	_text.text = [NSString stringWithFormat:@"now %d/s %d ms  all %d >50:%d >100:%d cover n%d %d max%d", (int)(_frames / (now - _since) + 0.5), _gap, _most, _over50, _over100, unpackCount, unpackLast, unpackMost];
+	NSLog(@"HD2Measure %@ playing=%d", _text.text, player.playing);
 	_since = now;
 	_frames = _gap = 0;
 }

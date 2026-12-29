@@ -18,6 +18,8 @@
 #include <string.h>
 #include <unistd.h>
 
+extern void songs_prepare(void);                        /* songsearch.c: the names of the songs, read beside the main thread */
+
 typedef struct { float a, b, c, d, tx, ty; } Move;
 
 enum { SHOW, PUT, SCROLLING, SHOWING, VISIBLE, CONTROLLER, VIEW, WINDOW, GET_MOVE, SET_MOVE, BEGIN, CURVE, FROM, LONG, COMMIT, COUNT };
@@ -144,6 +146,8 @@ static int start_timer(void)
 /* -[SBIconController _showSearchKeyboardIfNecessary:]: every wish that comes from scrolling */
 static void show(id self, SEL name, int on)
 {
+    if (YES_(on))
+        songs_prepare();
     if (!ours) {
         controller = self;
         if (YES_(on)) {
@@ -176,6 +180,8 @@ static void show(id self, SEL name, int on)
 /* -[SBSearchView setShowsKeyboard:...]: anybody else (lock, app, switcher, search button) gets Apple's behaviour at once */
 static void put(id self, SEL name, int on, int animated, int defer, id block)
 {
+    if (YES_(on))
+        songs_prepare();
     if (!ours) {
         want_show = 0;
         if (slid) {
