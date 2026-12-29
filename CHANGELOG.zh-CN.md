@@ -2,13 +2,15 @@
 
 [English](CHANGELOG.md) | [回到主页](README.zh-CN.md) | [源码状态](SOURCE-STATUS.zh-CN.md)
 
-最新的安装包是 [2026.12.26 版](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26)，2026 年 12 月 25 日晚上发布。新增地图、收音机 App、快捷开关、截图进相簿、自动亮度、新版 YouTube 和更快的 Wi-Fi 接收。每一项试到哪里，写在发布页里。
+最新的安装包是 [2026.12.29 版](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.29)。
+
+上一个安装包是 [2026.12.26 版](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26)，2026 年 12 月 25 日晚上发布。新增地图、收音机 App、快捷开关、截图进相簿、自动亮度、新版 YouTube 和更快的 Wi-Fi 接收。每一项试到哪里，写在发布页里。
 
 第一个安装包是 [2026 年 12 月 25 日的版本](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25)。
 
 ## 2026 年 12 月 28 日
 
-只有源码，还没有新的安装包。每一项试到哪里，写在表里。
+每一项试到哪里，写在表里。
 
 | 部分 | 改动 | 试到哪里 |
 |---|---|---|

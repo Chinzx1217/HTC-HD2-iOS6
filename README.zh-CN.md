@@ -14,7 +14,7 @@
 <h3 align="center">喜欢这个项目的话，可以用 PayPal 支持：<a href="https://www.paypal.com/paypalme/heybi4637?country.x=MY&amp;locale.x=en_US">paypal.me/heybi4637</a></h3>
 
 > **开发中**
-> 最新的安装包：[2026.12.26 版](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26)，2026 年 12 月 25 日晚上发布，见[安装步骤](#怎样安装)。<br>
+> 最新的安装包：[2026.12.29 版](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.29)，2026 年 12 月 29 日发布，见[安装步骤](#怎样安装)。<br>
 > 手机还可能会死机：画面卡住，声音还在。请先看发布页里的已知问题。
 
 ## 进度
@@ -43,7 +43,7 @@
 
 ## 怎样安装
 
-从 [2026.12.26 版的发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26)下载 `HD2-iOS6-update-20261226.zip`。
+从 [2026.12.29 版的发布页](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.29)下载 `HD2-iOS6-update-20261229.zip`。
 
 需要准备：
 

@@ -2,13 +2,15 @@
 
 [中文](CHANGELOG.zh-CN.md) | [Back to the main page](README.md) | [Source status](SOURCE-STATUS.md)
 
-The newest package is [version 2026.12.26](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26), published on the evening of 25 December 2026. It adds Maps, the Radio app, quick switches, screenshots in Photos, auto-brightness, the new YouTube and faster Wi-Fi receiving. What was tested is in its text.
+The newest package is [version 2026.12.29](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.29).
+
+The package before it is [version 2026.12.26](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26), published on the evening of 25 December 2026. It adds Maps, the Radio app, quick switches, screenshots in Photos, auto-brightness, the new YouTube and faster Wi-Fi receiving. What was tested is in its text.
 
 The first package is the [release of 25 December 2026](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.25).
 
 ## 28 December 2026
 
-Source only, no new package yet. What was tested is in the table.
+What was tested is in the table.
 
 | Part | Change | Tested |
 |---|---|---|

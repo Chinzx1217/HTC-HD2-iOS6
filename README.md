@@ -14,7 +14,7 @@ Based on the original port by <a href="https://github.com/Garysss123/xnu-hd2">Ga
 <h3 align="center">If you like this project, you can support it with PayPal: <a href="https://www.paypal.com/paypalme/heybi4637?country.x=MY&amp;locale.x=en_US">paypal.me/heybi4637</a></h3>
 
 > **Work in progress**
-> The newest package: [version 2026.12.26](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26), published on the evening of 25 December 2026, with [install steps](#how-to-install).<br>
+> The newest package: [version 2026.12.29](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.29), published on 29 December 2026, with [install steps](#how-to-install).<br>
 > The phone can still freeze: the picture stays stuck while the sound goes on. Read the known faults in the release first.
 
 ## Progress
@@ -43,7 +43,7 @@ From the emulator.
 
 ## How to install
 
-Download `HD2-iOS6-update-20261226.zip` from the [release 2026.12.26](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.26).
+Download `HD2-iOS6-update-20261229.zip` from the [release 2026.12.29](https://github.com/Chinzx1217/HTC-HD2-iOS6/releases/tag/v2026.12.29).
 
 You need:
 
