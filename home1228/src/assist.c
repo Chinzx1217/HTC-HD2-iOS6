@@ -39,12 +39,21 @@ static dispatch_queue_t line_;
 static int token = -1, hidden;
 static CFRunLoopTimerRef beat;
 
+static int button_is_on(void)                           /* the service is started by the first message: with the button off its program ends at once and
+                                                           leaves the message there, so launchd starts it again every second, for ever */
+{
+    Boolean known = 0;
+
+    CFPreferencesAppSynchronize(CFSTR("com.apple.Accessibility"));
+    return CFPreferencesGetAppBooleanValue(CFSTR("AssistiveTouchEnabled"), CFSTR("com.apple.Accessibility"), &known) && known;
+}
+
 static void send(void *hide)                            /* on its own queue: SpringBoard never waits for the other process */
 {
     static id center;
     const void *key = CFSTR("controlsHidden"), *value = hide ? kCFBooleanTrue : kCFBooleanFalse;
     id pool = SAY(SAY(objc_getClass("NSAutoreleasePool"), "alloc"), "init");
-    CFDictionaryRef info = CFDictionaryCreate(0, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFDictionaryRef info = !button_is_on() ? 0 : CFDictionaryCreate(0, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 
     if (!center) {
         id k = (id)objc_getClass("CPDistributedMessagingCenter");
